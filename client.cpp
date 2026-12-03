@@ -18,3 +18,14 @@ void sender(std::string id) {
 
     mq_close(mq);
 }
+
+// /===========================================
+// |				    Main  				   |
+// \===========================================/
+
+int main(int argc, char* argv[]) {
+    if (argc >= 2) {
+        sender(argv[1]);
+        wait(nullptr);
+    }
+}
