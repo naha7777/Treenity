@@ -73,3 +73,37 @@ volatile sig_atomic_t running = 1;
 void handle_sigint(int) {
     running = 0;
 }
+
+void receiver() {
+    struct mq_attr attr{};
+    attr.mq_maxmsg = 10;
+    attr.mq_msgsize = 256;
+
+    // Queue name is set as "/queue_" followed by the server pid
+    std::string name = "/queue_" + std::to_string(getpid());
+
+    // Permission is 0600 so only user can read and write as it is a private server
+    mqd_t mq = mq_open(name.c_str(), O_RDONLY | O_CREAT | O_EXCL, 0600, &attr);
+    if (mq == (mqd_t)-1 && errno == EEXIST) { perror("mq_open"); return; }
+    mq_getattr(mq, &attr);
+
+    std::cout << "Server started, IPC id: " << name.c_str() << std::endl;
+
+    char* buffer = new char[attr.mq_msgsize + 1];
+
+    while (running) {
+        ssize_t n = mq_receive(mq, buffer, attr.mq_msgsize, nullptr);
+        if (n == -1) {
+            if (errno == EINTR) continue;
+            perror("mq_receive");
+            break;
+        }
+        buffer[n] = '\0';
+        std::cout << "Received: " << buffer << std::endl;
+    }
+
+    std::cout << "Clean stop..." << std::endl;
+    delete[] buffer;
+    mq_close(mq);
+    mq_unlink(name.c_str());
+}
