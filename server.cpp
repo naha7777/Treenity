@@ -107,3 +107,18 @@ void receiver() {
     mq_close(mq);
     mq_unlink(name.c_str());
 }
+
+// /===========================================\
+// |				    Main  				   |
+// \===========================================/
+
+int main() {
+    // Set a mask to catch ctrl+C sig
+    struct sigaction sa{};
+    sa.sa_handler = handle_sigint;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, nullptr);
+
+    receiver();
+}
