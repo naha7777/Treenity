@@ -61,3 +61,15 @@ class Client {
         }
 
 };
+
+// /===========================================\
+// |				 Function				   |
+// \===========================================/
+
+// Volatile var is never set in cache as it can change out of the program code range
+// We use it to handle ctrl+C signal
+volatile sig_atomic_t running = 1;
+
+void handle_sigint(int) {
+    running = 0;
+}
