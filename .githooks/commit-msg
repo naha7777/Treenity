@@ -1,0 +1,7 @@
+#!/bin/sh
+first=$(head -n1 "$1")
+case "$first" in Merge\ *) exit 0 ;; esac
+if ! printf '%s\n' "$first" | grep -Eq '^(feat|fix|chore|refactor|test|docs|style|perf|build|ci|revert)(\([A-Za-z0-9_./-]+\))?!?: .+'; then
+  echo "commit-msg: expected 'type(scope): summary' (feat, fix, chore...)" >&2
+  exit 1
+fi
