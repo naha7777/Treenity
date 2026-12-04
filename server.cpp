@@ -1,6 +1,8 @@
-// /===========================================\
-// |				  Include				   |
-// \===========================================/
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
 
 #include <iostream>
 #include <mqueue.h>
@@ -8,8 +10,8 @@
 #include <cstdio>
 #include <cerrno>
 #include <vector>
-#include "json.hpp"
-using json = nlohmann::json;
+// #include "json.hpp"
+// using json = nlohmann::json;
 
 class Topic {
 
@@ -52,19 +54,21 @@ class Client {
             this->offsets.push_back(offset);
         }
 
-        std::string info() {
-            json j;
-            j["name"] = this->name;
-            j["topics"] = this->topics[0].getName();
-            j["offsets"] = this->offsets[0];
-            return j.dump(4);
-        }
+        // std::string info() {
+        //     json j;
+        //     j["name"] = this->name;
+        //     j["topics"] = this->topics[0].getName();
+        //     j["offsets"] = this->offsets[0];
+        //     return j.dump(4);
+        // }
 
 };
 
-// /===========================================\
-// |				 Function				   |
-// \===========================================/
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 // Volatile var is never set in cache as it can change out of the program code range
 // We use it to handle ctrl+C signal
@@ -108,9 +112,11 @@ void receiver() {
     mq_unlink(name.c_str());
 }
 
-// /===========================================\
-// |				    Main  				   |
-// \===========================================/
+/*
+    /===========================================\
+    |				     Main  				    |
+    \===========================================/
+*/
 
 int main() {
     // Set a mask to catch ctrl+C sig
