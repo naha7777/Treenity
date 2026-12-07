@@ -65,37 +65,14 @@ void listen(std::string id, std::string cmd) {
 void create(std::string id, std::string name) {
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
     std::string msg = "CREATE: ";
+    std::string cid = "/queue_" + std::to_string(getpid());
     msg.append(name);
+    msg.append(" id:");
+    msg.append(cid);
     mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
 
     mq_close(mq);
-
-
-    struct mq_attr attr{};
-    attr.mq_maxmsg = 10;
-    attr.mq_msgsize = 256;
-
-    mq = mq_open(id.c_str(), O_RDONLY | O_CREAT | O_EXCL, 0600, &attr);
-    if (mq == (mqd_t)-1 && errno == EEXIST) { perror("mq_open"); return; }
-    mq_getattr(mq, &attr);
-
-
-    char* buffer = new char[attr.mq_msgsize + 1];
-
-    ssize_t n = mq_receive(mq, buffer, attr.mq_msgsize, nullptr);
-    if (n == -1) {
-        perror("mq_receive");
-    }
-    buffer[n] = '\0';
-    if (buffer == "OK") {
-        std::cout << "topic created" << std::endl;
-    } else {
-        std::cout << buffer << std::endl;
-    }
-
-    delete[] buffer;
-    mq_close(mq);
-    mq_unlink(id.c_str());
+    listen(cid, "create");
 }
 
 /*
