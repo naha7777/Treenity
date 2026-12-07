@@ -21,7 +21,7 @@ bool hasPrefix(std::string str, std::string prefix) {
 }
 
 void trimPrefix(std::string &str, std::string prefix) {
-    int i = prefix.length();
+    size_t i = prefix.length();
     std::string res = "";
     for (;i<str.length(); i++)
         res += str[i];
