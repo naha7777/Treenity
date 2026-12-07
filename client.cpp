@@ -49,8 +49,9 @@ void listen(std::string id, std::string cmd) {
     }
     buffer[n] = '\0';
 
+    std::string response(buffer);
     if (cmd == "create") {
-        if (buffer == "OK") {
+        if (response == "OK") {
             std::cout << "topic created" << std::endl;
         }
     } else {
