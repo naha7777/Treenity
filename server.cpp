@@ -88,7 +88,6 @@ void createTopic(std::string content) {
     trimPrefix(content, "CREATE: ");
     std::string id = content.substr(content.rfind("id:"));
     trimPrefix(id, "id:");
-    std::cout << id << std::endl;
 
     // Response
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
@@ -122,7 +121,7 @@ void receiver() {
     if (mq == (mqd_t)-1 && errno == EEXIST) { perror("mq_open"); return; }
     mq_getattr(mq, &attr);
 
-    std::cout << "Server started, IPC id: " << name.c_str() << std::endl;
+    std::cout << name.c_str() << std::endl;
 
     char* buffer = new char[attr.mq_msgsize + 1];
 
@@ -135,7 +134,6 @@ void receiver() {
             break;
         }
         buffer[n] = '\0';
-        std::cout << "Received: " << buffer << std::endl;
         dispatcher(buffer);
     }
 
