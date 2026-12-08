@@ -87,7 +87,7 @@ void createTopic(std::string content) {
     // Parsing
     trimPrefix(content, "CREATE:");
     std::string id = content.substr(content.rfind(":"));
-    trimPrefix(id, "id:");
+    trimPrefix(id, ":");
 
     // Response
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
