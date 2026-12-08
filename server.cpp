@@ -85,8 +85,8 @@ void handle_sigint(int) {
 void createTopic(std::string content) {
     
     // Parsing
-    trimPrefix(content, "CREATE: ");
-    std::string id = content.substr(content.rfind("id:"));
+    trimPrefix(content, "CREATE:");
+    std::string id = content.substr(content.rfind(":"));
     trimPrefix(id, "id:");
 
     // Response
@@ -102,7 +102,7 @@ void dispatcher(char *str) {
     std::string cmd = std::string(str);
 
     // There is no easy switch case for string, so let's else if  
-    if (hasPrefix(cmd, "CREATE: ")) {
+    if (hasPrefix(cmd, "CREATE:")) {
         createTopic(cmd);
     }
 }
