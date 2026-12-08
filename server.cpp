@@ -83,6 +83,8 @@ void handle_sigint(int) {
 void createTopic(std::string content) {
     trimPrefix(content, "CREATE: ");
     std::string id = content.substr(content.rfind("id:"));
+    trimPrefix(id, "id:");
+    std::cout << id << std::endl;
 
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
     const char* msg = "OK";
@@ -125,6 +127,7 @@ void receiver() {
         }
         buffer[n] = '\0';
         std::cout << "Received: " << buffer << std::endl;
+        dispatcher(buffer);
     }
 
     std::cout << "Clean stop..." << std::endl;
