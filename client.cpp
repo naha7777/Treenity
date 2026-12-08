@@ -8,6 +8,7 @@
 #include <cstring>
 #include <sys/wait.h>
 #include <iostream>
+#include <vector>
 
 /*
     /===========================================\
@@ -19,10 +20,12 @@
 // We use it to handle ctrl+C signal
 volatile sig_atomic_t running = 1;
 
+// Set running to false if a sigint is catch
 void handle_sigint(int) {
     running = 0;
 }
 
+// Send a basic message to id queue, use for debugging
 void sender(std::string id) {
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
     const char* msg = "Hello via message queue!";
@@ -31,49 +34,48 @@ void sender(std::string id) {
     mq_close(mq);
 }
 
-void listen(std::string id, std::string cmd) {
+// Listen
+bool listen(mqd_t lmq, std::string& response) {
+    struct mq_attr attr{};
+    if (mq_getattr(lmq, &attr) == -1) { perror("mq_getattr"); return false; }
+
+    std::vector<char> buffer(attr.mq_msgsize + 1);
+    ssize_t n = mq_receive(lmq, buffer.data(), attr.mq_msgsize, nullptr);
+    if (n == -1) { perror("mq_receive"); return false; }
+
+    response = std::string(buffer.data());
+    return true;
+}
+
+// Send 
+void create(std::string id, std::string name) {
     struct mq_attr attr{};
     attr.mq_maxmsg = 10;
     attr.mq_msgsize = 256;
 
-    mqd_t mq = mq_open(id.c_str(), O_RDONLY | O_CREAT | O_EXCL, 0600, &attr);
-    if (mq == (mqd_t)-1 && errno == EEXIST) { perror("mq_open"); return; }
-    mq_getattr(mq, &attr);
-
-
-    char* buffer = new char[attr.mq_msgsize + 1];
-
-    ssize_t n = mq_receive(mq, buffer, attr.mq_msgsize, nullptr);
-    if (n == -1) {
-        perror("mq_receive");
-    }
-    buffer[n] = '\0';
-
-    std::string response(buffer);
-    if (cmd == "create") {
-        if (response == "OK") {
-            std::cout << "topic created" << std::endl;
-        }
-    } else {
-        std::cout << buffer << std::endl;
-    }
-
-    delete[] buffer;
-    mq_close(mq);
-    mq_unlink(id.c_str());
-}
-
-void create(std::string id, std::string name) {
-    mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
-    std::string msg = "CREATE: ";
     std::string cid = "/queue_" + std::to_string(getpid());
-    msg.append(name);
-    msg.append(" id:");
-    msg.append(cid);
-    mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
+    mqd_t lmq = mq_open(cid.c_str(), O_CREAT | O_EXCL | O_RDONLY, 0600, &attr);
+    if (lmq == (mqd_t)-1) { perror("mq_open reply"); return; }
 
+    mqd_t mq = mq_open(id.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1) {
+        perror("mq_open server");
+        mq_close(lmq);
+        mq_unlink(cid.c_str());
+        return;
+    }
+
+    std::string msg = "CREATE:" + name + ":" + cid;
+    if (mq_send(mq, msg.c_str(), msg.size() + 1, 0) == -1)
+        perror("mq_send");
     mq_close(mq);
-    listen(cid, "create");
+
+    std::string response;
+    if (listen(lmq, response) && response == "OK")
+        std::cout << "topic created" << std::endl;
+
+    mq_close(lmq);
+    mq_unlink(cid.c_str());
 }
 
 void dispatcher(char *argv[]) {
