@@ -76,16 +76,21 @@ class Client {
 // We use it to handle ctrl+C signal
 volatile sig_atomic_t running = 1;
 
+// Set running to false if a sigint is catch
 void handle_sigint(int) {
     running = 0;
 }
 
+// Init a new topic from the client call and answer the result to it
 void createTopic(std::string content) {
+    
+    // Parsing
     trimPrefix(content, "CREATE: ");
     std::string id = content.substr(content.rfind("id:"));
     trimPrefix(id, "id:");
     std::cout << id << std::endl;
 
+    // Response
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
     const char* msg = "OK";
     mq_send(mq, msg, strlen(msg) + 1, 0);
@@ -93,14 +98,17 @@ void createTopic(std::string content) {
     mq_close(mq);
 }
 
+// Answer to the client call with the proper function
 void dispatcher(char *str) {
     std::string cmd = std::string(str);
 
+    // There is no easy switch case for string, so let's else if  
     if (hasPrefix(cmd, "CREATE: ")) {
         createTopic(cmd);
     }
 }
 
+// Init and listen the POSIX queue
 void receiver() {
     struct mq_attr attr{};
     attr.mq_maxmsg = 10;
@@ -118,6 +126,7 @@ void receiver() {
 
     char* buffer = new char[attr.mq_msgsize + 1];
 
+    // Listening loop
     while (running) {
         ssize_t n = mq_receive(mq, buffer, attr.mq_msgsize, nullptr);
         if (n == -1) {
@@ -130,6 +139,7 @@ void receiver() {
         dispatcher(buffer);
     }
 
+    // Closing on sig catch, properly closing resources
     std::cout << "Clean stop..." << std::endl;
     delete[] buffer;
     mq_close(mq);
