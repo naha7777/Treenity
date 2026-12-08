@@ -76,6 +76,15 @@ void create(std::string id, std::string name) {
     listen(cid, "create");
 }
 
+void dispatcher(char *argv[]) {
+    std::string servid = argv[1];
+    std::string cmd = std::string(argv[2]);
+
+    if (cmd == "create") {
+        create(servid, argv[3]);
+    }
+}
+
 /*
     /===========================================\
     |				     Main  				    |
@@ -91,9 +100,7 @@ int main(int argc, char* argv[]) {
         sa.sa_flags = 0;
         sigaction(SIGINT, &sa, nullptr);
 
-        std::string servid = argv[1];
-        std::string command = argv[2];
-        sender(servid);
+        dispatcher(argv);
         wait(nullptr);
     }
 }
