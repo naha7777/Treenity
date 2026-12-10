@@ -2,6 +2,13 @@ CXX      := g++
 CXXFLAGS := -std=c++17 -Wall -Wextra -Werror -pthread -Iinclude
 LDLIBS   := -lrt
 
+GTEST_DIR = googletest
+GTEST_INCS = -I$(GTEST_DIR)/include -I$(GTEST_DIR)
+GTEST_SRCS = $(GTEST_DIR)/src/gtest-all.cc $(GTEST_DIR)/src/gtest_main.cc
+
+TEST_SRCS = tests/test_prefix.cpp src/PrefixTrie.cpp
+TEST_BIN = unit_tests
+
 SERVER   := $(wildcard server.cpp)
 CLIENT   := $(wildcard client.cpp)
 
@@ -16,11 +23,13 @@ client: $(CLIENT:.cpp=.o)
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# test
+test:
+	$(CXX) -satd=c++17 -pthread $(GTEST_INCS) -Iinclude $(GTEST_SRCS) $(TEST_SRCS) -o $(TEST_BIN)
+	./$(TEST_BIN)
 
 clean:
 	rm -f $(SERVER:.cpp=.o) $(CLIENT:.cpp=.o) server client
 
 re: clean all
 
-.PHONY: all clean re
+.PHONY: all clean re test
