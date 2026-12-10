@@ -2,3 +2,5 @@
 *.o
 server
 client
+gitinette
+uni_tests
