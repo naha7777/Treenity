@@ -12,6 +12,7 @@
 #include <vector>
 #include "utils.cpp"
 #include <cstring>
+#include<ctime>
 // #include "json.hpp"
 // using json = nlohmann::json;
 
@@ -125,12 +126,17 @@ void receiver() {
 
     char* buffer = new char[attr.mq_msgsize + 1];
 
-    // Listening loop
+    // Listening loop, added a timeout to prevent getting stuck if a signal
+	// arrives between `while(running)` and `mq_receive`
     while (running) {
-        ssize_t n = mq_receive(mq, buffer, attr.mq_msgsize, nullptr);
+		struct timespec timeout{};
+		clock_gettime(CLOCK_REALTIME, &timeout);
+		timeout.tv_sec += 1;
+
+        ssize_t n = mq_timedreceive(mq, buffer, attr.mq_msgsize, nullptr, &timeout);
         if (n == -1) {
-            if (errno == EINTR) continue;
-            perror("mq_receive");
+            if (errno == EINTR || errno == ETIMEDOUT) continue;
+            perror("mq_timedreceive");
             break;
         }
         buffer[n] = '\0';
