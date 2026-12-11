@@ -47,44 +47,60 @@ bool listen(mqd_t lmq, std::string& response) {
     return true;
 }
 
-// Send 
-void create(std::string id, std::string name) {
+// Ask server to create a new topic
+// Create a unique queue so server can answer and give result 
+int create(std::string id, std::string name) {
     struct mq_attr attr{};
     attr.mq_maxmsg = 10;
     attr.mq_msgsize = 256;
 
+    // Listening queue
     std::string cid = "/queue_" + std::to_string(getpid());
     mqd_t lmq = mq_open(cid.c_str(), O_CREAT | O_EXCL | O_RDONLY, 0600, &attr);
-    if (lmq == (mqd_t)-1) { perror("mq_open reply"); return; }
+    if (lmq == (mqd_t)-1) { perror("mq_open reply"); return 1; }
 
+    // Sending queue
     mqd_t mq = mq_open(id.c_str(), O_WRONLY);
     if (mq == (mqd_t)-1) {
         perror("mq_open server");
         mq_close(lmq);
         mq_unlink(cid.c_str());
-        return;
+        return 1;
     }
 
+    // Creating and sending message
     std::string msg = "CREATE:" + name + ":" + cid;
-    if (mq_send(mq, msg.c_str(), msg.size() + 1, 0) == -1)
+    if (mq_send(mq, msg.c_str(), msg.size() + 1, 0) == -1) {
         perror("mq_send");
+        return 3;
+    }
     mq_close(mq);
 
+    // Listen the answer
     std::string response;
-    if (listen(lmq, response) && response == "OK")
-        std::cout << "topic created" << std::endl;
-
-    mq_close(lmq);
-    mq_unlink(cid.c_str());
+    if (listen(lmq, response)) {
+        mq_close(lmq);
+        mq_unlink(cid.c_str());
+        if (response == "OK") {
+            std::cout << "topic created" << std::endl;
+            return 0;
+        } else {
+            std::cerr << response << std::endl;
+            return 2;
+        }
+    }
+    // IPC error on listen -> exit(3)
+    return 3;
 }
 
-void dispatcher(char *argv[]) {
+int dispatcher(char *argv[]) {
     std::string servid = argv[1];
     std::string cmd = std::string(argv[2]);
 
     if (cmd == "create") {
-        create(servid, argv[3]);
+       return create(servid, argv[3]);
     }
+    return 0;
 }
 
 /*
@@ -94,7 +110,7 @@ void dispatcher(char *argv[]) {
 */
 
 int main(int argc, char* argv[]) {
-    if (argc >= 3) {
+    if (argc < 3) return 1;
         // Set a mask to catch ctrl+C sig
         struct sigaction sa{};
         sa.sa_handler = handle_sigint;
@@ -103,7 +119,5 @@ int main(int argc, char* argv[]) {
         sigaction(SIGINT, &sa, nullptr);
 		sigaction(SIGTERM, &sa, nullptr);
 
-        dispatcher(argv);
-        wait(nullptr);
+        return dispatcher(argv);
     }
-}
