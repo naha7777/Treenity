@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <iostream>
 #include <vector>
+#include "utils.cpp"
 
 /*
     /===========================================\
@@ -96,16 +97,29 @@ int create(std::string id, const std::string& name) {
     return 2;
 }
 
+int list(std::string id) {
+    std::string response;
+    int code = send(id, "LIST", response);
+
+    if (code != 0) return code;
+
+    if (hasPrefix(response, "Error:")) {
+        std::cerr << response << std::endl;
+        return 2;
+    }
+    std::cout << response << std::endl;
+    return 0;
+}
+
 int dispatcher(char *argv[]) {
     std::string servid = argv[1];
     std::string cmd = std::string(argv[2]);
 
     if (cmd == "create") {
        return create(servid, argv[3]);
+    } else if (cmd == "list") {
+        return list(servid);
     }
-    // } else if (cmd == "list") {
-    //     return list(servid);
-    // }
     return 0;
 }
 
