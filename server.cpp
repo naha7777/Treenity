@@ -67,6 +67,36 @@ class Client {
 
 };
 
+class Server {
+
+    private:
+        std::vector<Topic>          topics;
+        std::vector<Client>         clients;
+
+    public:
+
+        std::vector<Topic>* getTopics() {
+            return &topics;
+        }
+        
+        Topic* getTopic(std::string name) {
+            for (Topic& t : topics) {
+                if (name == t.getName()) {
+                    return &t;
+                }
+            }
+            return NULL;
+        }
+
+        std::vector<Client>* getCLients() {
+            return &clients;
+        }
+
+        void AddTopic(Topic topic) {
+            this->topics.push_back(topic);
+        }
+};
+
 /*
     /===========================================\
     |				  Function				    |
@@ -83,7 +113,7 @@ void handle_sigint(int) {
 }
 
 // Init a new topic from the client call and answer the result to it
-void createTopic(std::string content) {
+void createTopic(std::string content, Server& serv) {
     
     // Parsing
     trimPrefix(content, "CREATE:");
@@ -95,6 +125,9 @@ void createTopic(std::string content) {
 
     // Init Topic
     Topic topic = Topic(name);
+    serv.AddTopic(topic);
+    std::string nid = serv.getTopic(name)->getName();
+    std::cout << nid << std::endl;
 
     // Response
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
@@ -105,17 +138,17 @@ void createTopic(std::string content) {
 }
 
 // Answer to the client call with the proper function
-void dispatcher(char *str) {
+void dispatcher(char *str, Server& serv) {
     std::string cmd = std::string(str);
 
     // There is no easy switch case for string, so let's else if  
     if (hasPrefix(cmd, "CREATE:")) {
-        createTopic(cmd);
+        createTopic(cmd, serv);
     }
 }
 
 // Init and listen the POSIX queue
-void receiver() {
+void receiver(Server& serv) {
     struct mq_attr attr{};
     attr.mq_maxmsg = 10;
     attr.mq_msgsize = 256;
@@ -146,7 +179,7 @@ void receiver() {
             break;
         }
         buffer[n] = '\0';
-        dispatcher(buffer);
+        dispatcher(buffer, serv);
     }
 
     // Closing on sig catch, properly closing resources
@@ -171,5 +204,7 @@ int main() {
     sigaction(SIGINT, &sa, nullptr);
 	sigaction(SIGTERM, &sa, nullptr);
 
-    receiver();
+    Server serv;
+
+    receiver(serv);
 }
