@@ -114,7 +114,7 @@ void handle_sigint(int) {
 
 // Init a new topic from the client call and answer the result to it
 void createTopic(std::string content, Server& serv) {
-    
+
     // Parsing
     trimPrefix(content, "CREATE:");
 
@@ -123,16 +123,22 @@ void createTopic(std::string content, Server& serv) {
 
     std::string name = content.substr(0, content.rfind(":"));
 
-    // Init Topic
-    Topic topic = Topic(name);
-    serv.AddTopic(topic);
-    std::string nid = serv.getTopic(name)->getName();
-    std::cout << nid << std::endl;
+    // check for error
+    Topic* check = serv.getTopic(name);
+    std::string msg = "";
+    
+    if (check != nullptr) {
+        msg = "ERROR:TOPIC_EXISTS";
+    } else {
+        // Init Topic
+        Topic topic = Topic(name);
+        serv.AddTopic(topic);
+        msg = "OK";
+    }
 
     // Response
     mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
-    const char* msg = "OK";
-    mq_send(mq, msg, strlen(msg) + 1, 0);
+    mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
 
     mq_close(mq);
 }
