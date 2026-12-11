@@ -47,9 +47,7 @@ bool listen(mqd_t lmq, std::string& response) {
     return true;
 }
 
-// Ask server to create a new topic
-// Create a unique queue so server can answer and give result 
-int create(std::string id, std::string name) {
+int send(std::string& id, std::string msg, std::string& response) {
     struct mq_attr attr{};
     attr.mq_maxmsg = 10;
     attr.mq_msgsize = 256;
@@ -61,36 +59,41 @@ int create(std::string id, std::string name) {
 
     // Sending queue
     mqd_t mq = mq_open(id.c_str(), O_WRONLY);
+    int code = 0;
+
     if (mq == (mqd_t)-1) {
         perror("mq_open server");
-        mq_close(lmq);
-        mq_unlink(cid.c_str());
-        return 1;
-    }
-
-    // Creating and sending message
-    std::string msg = "CREATE:" + name + ":" + cid;
-    if (mq_send(mq, msg.c_str(), msg.size() + 1, 0) == -1) {
-        perror("mq_send");
-        return 3;
-    }
-    mq_close(mq);
-
-    // Listen the answer
-    std::string response;
-    if (listen(lmq, response)) {
-        mq_close(lmq);
-        mq_unlink(cid.c_str());
-        if (response == "OK") {
-            std::cout << "topic created" << std::endl;
-            return 0;
-        } else {
-            std::cerr << response << std::endl;
-            return 2;
+        code = 1;
+    } else {
+        // Creating and sending msg
+        std::string payload = msg + ":" + cid;
+        if (mq_send(mq, payload.c_str(), payload.size() + 1, 0) == -1) {
+            perror("mq_send");
+            code = 3;
+        } else if (!listen(lmq, response)) {
+            code = 3;
         }
+        mq_close(mq);
     }
-    // IPC error on listen -> exit(3)
-    return 3;
+    mq_close(lmq);
+    mq_unlink(cid.c_str());
+    return code;
+}
+
+// Ask server to create a new topic
+// Create a unique queue so server can answer and give result 
+int create(std::string id, const std::string& name) {
+    std::string response;
+    int code = send(id, "CREATE:" + name, response);
+
+    if (code != 0) return code;
+
+    if (response == "OK") {
+        std::cout << "topic created" << std::endl;
+        return 0;
+    }
+    std::cerr << response << std::endl;
+    return 2;
 }
 
 int dispatcher(char *argv[]) {
@@ -100,6 +103,9 @@ int dispatcher(char *argv[]) {
     if (cmd == "create") {
        return create(servid, argv[3]);
     }
+    // } else if (cmd == "list") {
+    //     return list(servid);
+    // }
     return 0;
 }
 
