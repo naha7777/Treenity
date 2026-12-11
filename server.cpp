@@ -128,7 +128,7 @@ void createTopic(std::string content, Server& serv) {
     std::string msg = "";
     
     if (check != nullptr) {
-        msg = "ERROR:TOPIC_EXISTS";
+        msg = "Error: TOPIC_EXISTS";
     } else {
         // Init Topic
         Topic topic = Topic(name);
