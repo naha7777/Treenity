@@ -9,8 +9,8 @@ GTEST_SRCS = $(GTEST_DIR)/src/gtest-all.cc $(GTEST_DIR)/src/gtest_main.cc
 TEST_SRCS = tests/test_prefix.cpp src/PrefixTrie.cpp
 TEST_BIN = unit_tests
 
-SERVER   := $(wildcard server.cpp)
-CLIENT   := $(wildcard client.cpp)
+SERVER   := $(wildcard src/server.cpp)
+CLIENT   := $(wildcard src/client.cpp)
 
 all: server client
 
