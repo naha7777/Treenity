@@ -1,5 +1,5 @@
 CXX      := g++
-CXXFLAGS := -std=c++17 -Wall -Wextra -Werror -pthread -Iinclude
+CXXFLAGS := -std=c++17 -Wall -Wextra -Werror -pthread -Iinclude -MMD -MP
 LDLIBS   := -lrt
 
 GTEST_DIR = googletest/googletest
@@ -12,12 +12,15 @@ TEST_BIN = unit_tests
 SERVER   := $(wildcard src/server.cpp)
 CLIENT   := $(wildcard src/client.cpp)
 
+SERVER_COMMON := src/topic.cpp src/utils.cpp
+CLIENT_COMMON := src/utils.cpp
+
 all: server client
 
-server: $(SERVER:.cpp=.o)
+server: $(SERVER:.cpp=.o) $(SERVER_COMMON:.cpp=.o)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 
-client: $(CLIENT:.cpp=.o)
+client: $(CLIENT:.cpp=.o) $(CLIENT_COMMON:.cpp=.o)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 
 %.o: %.cpp
@@ -28,8 +31,10 @@ test:
 	./$(TEST_BIN)
 
 clean:
-	rm -f $(SERVER:.cpp=.o) $(CLIENT:.cpp=.o) server client $(TEST_BIN)
+	rm -f src/*.o src/*.d server client $(TEST_BIN)
 
 re: clean all
+
+-include $(wildcard src/*.d)
 
 .PHONY: all clean re test
