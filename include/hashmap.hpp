@@ -44,7 +44,7 @@ class Hashmap {
 		Hashmap& operator=(const Hashmap&) = delete;
 
 		// return false if the key already exist
-		bool        insert(const std::string& key, const Subscriber& value);
+		bool 			insert(const Subscriber& subscriber);
 		// return NULL if missing
 		Subscriber* find(const std::string& key);
 		// return false if missing
