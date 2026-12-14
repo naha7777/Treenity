@@ -3,7 +3,7 @@
 #include "json.hpp"
 #include "subscriber.hpp"
 
-using json = nlohmann::json;
+using json = nlohmann::ordered_json;
 
 Subscriber::Subscriber(const    std::string&    id,
            const    std::string&    topic_name,
@@ -73,5 +73,5 @@ std::string Subscriber::toJson() const {
     j["offset"] = offset;
     j["prefix"] = prefix;
     j["ipc"] = ipc_path;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
