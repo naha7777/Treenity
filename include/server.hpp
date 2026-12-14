@@ -1,0 +1,37 @@
+#pragma once
+
+#include <iostream>
+#include <csignal>
+#include <mqueue.h>
+#include <string>
+#include <vector>
+#include "subscriber.hpp"
+#include "topic.hpp"
+#include "utils.hpp"
+
+
+extern volatile sig_atomic_t running;
+
+class Server
+{
+
+  private:
+    std::vector<Topic>      topics;
+    std::vector<Subscriber> clients;
+    std::string             queue_name;
+    mqd_t                   main_mq;
+
+    void    dispatcher(const    std::string& cmd);
+    void    createTopic(std::string content);
+    void    listTopic(std::string   content);
+
+  public:
+    Server();
+    ~Server();
+
+    void receiver();
+
+    Topic*              getTopic(const std::string& name);
+    std::vector<Topic>* getTopics();
+    void                addTopic(const Topic& topic);
+};
