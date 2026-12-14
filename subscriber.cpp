@@ -1,11 +1,11 @@
 #include <cstdint>
 #include <string>
 #include "json.hpp"
-#include "user.hpp"
+#include "subscriber.hpp"
 
 using json = nlohmann::json;
 
-User::User(const    std::string&    id,
+Subscriber::Subscriber(const    std::string&    id,
            const    std::string&    topic_name,
            const    std::string&    ipc_path,
            const    std::string&    prefix,
@@ -17,11 +17,11 @@ User::User(const    std::string&    id,
       ipc_path(ipc_path),
       connected(true) {}
 
-void    User::disconnect() {
+void    Subscriber::disconnect() {
     connected = false;
 }
 
-void User::reconnect(const std::string& new_topic,
+void Subscriber::reconnect(const std::string& new_topic,
                      const std::string& new_ipc,
                      const std::string& new_prefix,
                      bool               has_custom_offset,
@@ -38,35 +38,35 @@ void User::reconnect(const std::string& new_topic,
     connected = true;
 }
 
-void User::commitOffset(std::int32_t next_offset) {
+void Subscriber::commitOffset(std::int32_t next_offset) {
     offset = next_offset;
 }
 
-const std::string&  User::getId() const {
+const std::string&  Subscriber::getId() const {
     return id;
 }
 
-const std::string&  User::getTopicName() const {
+const std::string&  Subscriber::getTopicName() const {
     return topic_name;
 }
 
-std::int32_t    User::getOffset() const {
+std::int32_t    Subscriber::getOffset() const {
     return offset;
 }
 
-const std::string&  User::getPrefix() const {
+const std::string&  Subscriber::getPrefix() const {
     return prefix;
 }
 
-const std::string&  User::getIpcPath() const {
+const std::string&  Subscriber::getIpcPath() const {
     return ipc_path;
 }
 
-bool User::isConnected() const {
+bool Subscriber::isConnected() const {
     return connected;
 }
 
-std::string User::toJson() const {
+std::string Subscriber::toJson() const {
     json j;
     j["client"] = id;
     j["topic"] = topic_name;

@@ -4,7 +4,7 @@
 #include <cstdint>
 
 
-class User {
+class Subscriber {
 
     private:
         std::string     id;
@@ -16,7 +16,7 @@ class User {
 
     public:
         // Builder (for the first subscribe)
-        User(const std::string&   id,
+        Subscriber(const std::string&   id,
              const std::string&   topic_name,
              const std::string&   ipc_path,
              const std::string&   prefix = "",
