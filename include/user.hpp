@@ -19,16 +19,16 @@ class User {
         User(const std::string&   id,
              const std::string&   topic_name,
              const std::string&   ipc_path,
-             const std::string&   prefix,
+             const std::string&   prefix = "",
              std::int32_t         offset = 0);
 
         // Life Cycle (Connection and Disconnection)
         void disconnect();
-        void reconnect(const        std::string& new_topic,
-                       const        std::string& new_ipc,
-                       const        std::string& new_prefix,
-                       bool         has_custom_offset,
-                       std::int32_t custom_offset = 0);
+        void reconnect(const        std::string&    new_topic,
+                       const        std::string&    new_ipc,
+                       const        std::string&    new_prefix,
+                       bool                         has_custom_offset,
+                       std::int32_t                 custom_offset = 0);
 
         //  Update the offset after acknowledgment (N + 1)
         void commitOffset(std::int32_t next_offset);
