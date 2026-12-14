@@ -42,16 +42,16 @@ void Hashmap::rehash() {
 	// the map is untouched.
 	std::vector<Node*> bigger(buckets.size() * 2, nullptr);
 
-	for (size_t i = 0; i < old.size(); i++) {
-		Node* cur = old[i];
+	for (std::size_t i = 0; i < buckets.size(); i++) {
+		Node* cur = buckets[i];
 		while (cur != nullptr) {
 			// save the next node
 			Node* next = cur->next;
 			// bucket number in the new array
 			std::size_t idx = hash(cur->key) % bigger.size();
 			// we insert at the beginning of the new bucket
-			cur->next = buckets[idx];
-			buckets[idx] = cur;
+			cur->next = bigger[idx];
+			bigger[idx] = cur;
 			cur = next;
 		}
 	}
@@ -74,7 +74,7 @@ bool Hashmap::insert(const Subscriber& subscriber) {
 		rehash();
 	}
 	std::size_t idx = indexFor(key);
-	Node* node = new Node(key, value);
+	Node* node = new Node(key, subscriber);
 	// the new node points to the old bucket head...
 	node->next = buckets[idx];
 	// and become the new bucket head
