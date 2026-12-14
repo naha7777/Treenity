@@ -8,6 +8,7 @@
 #include "subscriber.hpp"
 #include "topic.hpp"
 #include "utils.hpp"
+#include "hashmap.hpp"
 
 
 extern volatile sig_atomic_t running;
@@ -17,7 +18,7 @@ class Server
 
   private:
     std::vector<Topic>      topics;
-    std::vector<Subscriber> clients;
+    Hashmap                 clients;
     std::string             queue_name;
     mqd_t                   main_mq;
 
