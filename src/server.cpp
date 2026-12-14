@@ -11,9 +11,9 @@
 #include <cerrno>
 #include <vector>
 #include <string>
-#include "topic.hpp"
-#include "subscriber.hpp"
 #include "utils.hpp"
+#include "topic.hpp"
+#include "clientInfo.hpp"
 #include <cstring>
 #include <ctime>
 
@@ -21,14 +21,14 @@ class Server {
 
     private:
         std::vector<Topic>          topics;
-        std::vector<Subscriber>     clients;
+        std::vector<ClientInfo>     clients;
 
     public:
 
         std::vector<Topic>* getTopics() {
             return &topics;
         }
-        
+
         Topic* getTopic(std::string name) {
             for (Topic& t : this->topics) {
                 if (name == t.getName()) {
@@ -38,7 +38,7 @@ class Server {
             return NULL;
         }
 
-        std::vector<Subscriber>* getCLients() {
+        std::vector<ClientInfo>* getCLients() {
             return &clients;
         }
 
@@ -76,7 +76,7 @@ void createTopic(std::string content, Server& serv) {
     // check for error
     Topic* check = serv.getTopic(name);
     std::string msg = "";
-    
+
     if (check != nullptr) {
         msg = "Error: TOPIC_EXISTS";
     } else {
@@ -126,7 +126,7 @@ void listTopic(std::string content, Server& serv) {
 void dispatcher(char *str, Server& serv) {
     std::string cmd = std::string(str);
 
-    // There is no easy switch case for string, so let's else if  
+    // There is no easy switch case for string, so let's else if
     if (hasPrefix(cmd, "CREATE:")) {
         createTopic(cmd, serv);
     } else if (hasPrefix(cmd, "LIST")) {
@@ -143,7 +143,7 @@ void receiver(Server& serv) {
     // Queue name is set as "/queue_" followed by the server pid
     std::string name = "/queue_" + std::to_string(getpid());
 
-    // Permission is 0600 so only user can read and write as it is a private server
+    // Permission is 0600 so only subscriber can read and write as it is a private server
     mqd_t mq = mq_open(name.c_str(), O_RDONLY | O_CREAT | O_EXCL, 0600, &attr);
     if (mq == (mqd_t)-1 && errno == EEXIST) { perror("mq_open"); return; }
     mq_getattr(mq, &attr);
