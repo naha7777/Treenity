@@ -111,6 +111,20 @@ int list(std::string id) {
     return 0;
 }
 
+int info(std::string id, const std::string& name) {
+    std::string response;
+    int code = send(id, "INFO:" + name, response);
+
+    if (code != 0) return code;
+
+    if (hasPrefix(response, "Error:")) {
+        std::cerr << response << std::endl;
+        return 2;
+    }
+    std::cout << response << std::endl;
+    return 0;
+}
+
 int produce(int argc, char* argv[]) {
     std::string id(argv[1]);
     std::string response;
@@ -166,6 +180,17 @@ int dispatcher(int argc, char *argv[]) {
             return 2;
         }
         return produce(argc, argv);
+    } else if (cmd == "info") {
+        if (argc < 4) {
+            std::cerr << "Error: Bad arguments" << std::endl;
+            std::cerr << "Input example: ./client <ipc_identifier> info <subscriber_name>" << std::endl;
+            return 1;
+        }
+        if (!isValidName(argv[3])) {
+            std::cerr << "Error: invalid client name" << std::endl;
+            return 1;
+        }
+        return info(servid, argv[3]);
     }
     return 0;
 }

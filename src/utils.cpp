@@ -28,3 +28,15 @@ void trimPrefix(std::string &str, std::string prefix) {
         res += str[i];
     str = res;
 }
+
+bool isValidName(const std::string &name) {
+    if (name.empty() || name.size() > 32)
+        return false;
+    for (char ch : name) {
+        bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+               || (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
