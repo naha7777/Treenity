@@ -90,6 +90,38 @@ void Server::dispatcher(const std::string &cmd)
     {
         Server::listTopic(cmd);
     }
+    else if (hasPrefix(cmd, "INFO:"))
+    {
+        Server::infoClient(cmd);
+    }
+}
+
+void Server::reply(const std::string& reply_id, const std::string& msg)
+{
+    mqd_t reply_mq = mq_open(reply_id.c_str(), O_WRONLY);
+    if (reply_mq != (mqd_t)-1)
+    {
+        mq_send(reply_mq, msg.c_str(), msg.size() + 1, 0);
+        mq_close(reply_mq);
+    }
+}
+
+void Server::infoClient(std::string content)
+{
+    trimPrefix(content, "INFO:");
+
+    std::size_t sep = content.rfind(':');
+    if (sep == std::string::npos)
+        return;
+
+    std::string reply_id = content.substr(sep + 1);
+    std::string name = content.substr(0, sep);
+
+    const Subscriber* sub = clients.find(name);
+    if (sub == nullptr)
+        reply(reply_id, "Error: CLIENT_NOT_FOUND");
+    else
+        reply(reply_id, sub->toJson());
 }
 
 void Server::createTopic(std::string content)
