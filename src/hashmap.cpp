@@ -95,6 +95,18 @@ Subscriber* Hashmap::find(const std::string& key) {
 	return nullptr;
 }
 
+const Subscriber* Hashmap::find(const std::string& key) const {
+	// same walk as the non-const find, but with const pointers
+	const Node* cur = buckets[indexFor(key)];
+	while (cur != nullptr) {
+		if (cur->key == key) {
+			return &cur->value;
+		}
+		cur = cur->next;
+	}
+	return nullptr;
+}
+
 bool Hashmap::erase(const std::string& key) {
 	// `link` points to the current node pointer : buckets[idx]
 	Node** link = &buckets[indexFor(key)];

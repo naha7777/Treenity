@@ -47,6 +47,8 @@ class Hashmap {
 		bool 			insert(const Subscriber& subscriber);
 		// return NULL if missing
 		Subscriber* find(const std::string& key);
+		// same lookup for a const Hashmap: the Subscriber cannot be modified
+		const Subscriber* find(const std::string& key) const;
 		// return false if missing
 		bool             erase(const std::string& key);
 		std::size_t      size() const { return count; }
