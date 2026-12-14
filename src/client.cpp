@@ -111,24 +111,26 @@ int list(std::string id) {
     return 0;
 }
 
-int produce(char* argv[]) {
+int produce(int argc, char* argv[]) {
     std::string id(argv[1]);
     std::string response;
-
-    int len = 0;
-    while(argv[len] != nullptr) {++len;}
 
     int code = 0;
     int j = 0;
     // Raw message
     if (std::string(argv[4]) == "--raw") {
+        if (argc == 5) {
+            std::cout << "Error: Bad arguments" << std::endl;
+            std::cout << "Input example: ./client <ipc_identifier> produce <topic_name> [--raw] <message>" << std::endl;
+            return 2;
+        }
         std::cout << "RAW" << std::endl;
-        for (j = 0; j < len - 5; ++j) {
+        for (j = 0; j < argc - 5; ++j) {
             code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + std::string(argv[5+j]), response);
             // std::cout << "PRODUCE:" + std::string(argv[3]) + std::string(argv[5+j]) << std::endl;
         }
     } else {
-        for (j = 0; j < len - 4; ++j) {
+        for (j = 0; j < argc - 4; ++j) {
             code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + std::string(argv[4+j]), response);
             // std::cout << "PRODUCE:" + std::string(argv[3]) + std::string(argv[4+j]) << std::endl;
         }
@@ -144,16 +146,26 @@ int produce(char* argv[]) {
     return 0;
 }
 
-int dispatcher(char *argv[]) {
+int dispatcher(int argc, char *argv[]) {
     std::string servid = argv[1];
     std::string cmd = std::string(argv[2]);
 
     if (cmd == "create") {
+        if (argc < 4) {
+            std::cout << "Error: Bad arguments" << std::endl;
+            std::cout << "Input example: ./client <ipc_identifier> create <topic_name>" << std::endl;
+            return 2;
+        }
        return create(servid, argv[3]);
     } else if (cmd == "list") {
         return list(servid);
     } else if (cmd == "produce") {
-        return produce(argv);
+        if (argc < 5) {
+            std::cout << "Error: Bad arguments" << std::endl;
+            std::cout << "Input example: ./client <ipc_identifier> produce <topic_name> [--raw] <message>" << std::endl;
+            return 2;
+        }
+        return produce(argc, argv);
     }
     return 0;
 }
@@ -174,5 +186,5 @@ int main(int argc, char* argv[]) {
         sigaction(SIGINT, &sa, nullptr);
 		sigaction(SIGTERM, &sa, nullptr);
 
-        return dispatcher(argv);
+        return dispatcher(argc, argv);
     }
