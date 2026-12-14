@@ -58,12 +58,12 @@ void Hashmap::rehash() {
 	// the old array is dropped, the new one takes its place
 	buckets.swap(bigger);
 	// We have moved the nodes without creating or destroying any:
-	// the User* already given by find() stay valid after a rehash.
+	// the Subscriber* already given by find() stay valid after a rehash.
 }
 
-bool Hashmap::insert(const User& user) {
-	// the key IS the id of the user
-	const std::string& key = user.getId();
+bool Hashmap::insert(const Subscriber& subscriber) {
+	// the key IS the id of the subscriber
+	const std::string& key = subscriber.getId();
 
 	// if a key is already present, we don't overwrite
 	if (find(key) != nullptr) {
@@ -83,7 +83,7 @@ bool Hashmap::insert(const User& user) {
 	return true;
 }
 
-User* Hashmap::find(const std::string& key) {
+Subscriber* Hashmap::find(const std::string& key) {
 	Node* cur = buckets[indexFor(key)];
 	while (cur != nullptr) {
 		// we compare the keys because a bucket can have several keys

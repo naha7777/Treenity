@@ -4,16 +4,16 @@
 #include <string>
 #include <vector>
 
-#include "user.hpp"
+#include "subscriber.hpp"
 
 class Hashmap {
 	private:
 		// nodes for buckets
 		struct Node {
 			std::string key;
-			User        value;
+			Subscriber  value;
 			Node*       next;
-			Node(const std::string& k, const User& v) : key(k), value(v), next(nullptr) {}
+			Node(const std::string& k, const Subscriber& v) : key(k), value(v), next(nullptr) {}
 		};
 
 		// buckets[i] = first bucket node i (nullptr = empty bucket)
@@ -44,17 +44,17 @@ class Hashmap {
 		Hashmap& operator=(const Hashmap&) = delete;
 
 		// return false if the key already exist
-		bool        insert(const std::string& key, const User& value);
+		bool        insert(const std::string& key, const Subscriber& value);
 		// return NULL if missing
-		User* find(const std::string& key);
+		Subscriber* find(const std::string& key);
 		// return false if missing
 		bool             erase(const std::string& key);
 		std::size_t      size() const { return count; }
 		// test the rehash
 		std::size_t      bucketCount() const { return buckets.size(); }
 
-		// Calls function(User&) for every stored user (no particular order).
-		// The function must not insert or erase users.
+		// Calls function(Subscriber&) for every stored Subscriber (no particular order).
+		// The function must not insert or erase subscribers.
 		// (A template must live in the header.)
 		template <typename Function>
 		void forEach(Function function) {
