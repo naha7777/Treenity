@@ -13,7 +13,7 @@
 #include <string>
 #include "utils.hpp"
 #include "topic.hpp"
-#include "clientInfo.hpp"
+#include "subscriber.hpp"
 #include <cstring>
 #include <ctime>
 
@@ -21,7 +21,7 @@ class Server {
 
     private:
         std::vector<Topic>          topics;
-        std::vector<ClientInfo>     clients;
+        std::vector<Subscriber>     clients;
 
     public:
 
@@ -38,7 +38,7 @@ class Server {
             return NULL;
         }
 
-        std::vector<ClientInfo>* getCLients() {
+        std::vector<Subscriber>* getCLients() {
             return &clients;
         }
 
