@@ -78,7 +78,7 @@ void createTopic(std::string content, Server& serv) {
     std::string msg = "";
 
     if (check != nullptr) {
-        msg = "Error: TOPIC_EXISTS";
+        msg = "Error: Topic already exist";
     } else {
         // Init Topic
         Topic topic = Topic(name);
@@ -104,7 +104,6 @@ void listTopic(std::string content, Server& serv) {
     std::string msg = "";
 
     // Generate message
-
     if (topics.size() == 0) {
         msg += "No topics created yet.";
     } else {
@@ -122,6 +121,36 @@ void listTopic(std::string content, Server& serv) {
     mq_close(mq);
 }
 
+void produceMsg(std::string content, Server& serv) {
+    // Parsing
+    trimPrefix(content, "PRODUCE:");
+
+    std::string id = content.substr(content.rfind(":"));
+    trimPrefix(id, ":");
+
+    Topic* topic = serv.getTopic(content.substr(0, content.find(":")));
+
+    // Generate message
+    std::string msg = "";
+    if (topic == nullptr) {
+        msg += "Error: Topic does not exist";
+    } else {
+        std::string payload = content.substr(content.find(":")+1, content.rfind(":")-2);
+        if (payload.find(":") == std::string::npos) {
+            msg += "Error: Message must be sent with key:body format";
+        } else {
+            topic->addMessage(content.substr(content.find(":")+1, content.rfind(":")-2));
+            msg += "OK";
+        }
+    }
+
+    // Reponse
+    mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
+    mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
+
+    mq_close(mq);
+}
+
 // Answer to the client call with the proper function
 void dispatcher(char *str, Server& serv) {
     std::string cmd = std::string(str);
@@ -131,6 +160,8 @@ void dispatcher(char *str, Server& serv) {
         createTopic(cmd, serv);
     } else if (hasPrefix(cmd, "LIST")) {
         listTopic(cmd, serv);
+    } else if (hasPrefix(cmd, "PRODUCE:")) {
+        produceMsg(cmd, serv);
     }
 }
 
