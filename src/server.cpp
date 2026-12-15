@@ -348,9 +348,7 @@ void Server::handleSubscribe(std::string content) {
 
     // Envoi des messages déjà présents à partir de start_offset + mise à jour de l'offset (N + 1)
     auto backlog = topic->messagesFrom(start_offset);
-    for (const auto& entry : backlog) {
-        std::int32_t msg_offset = entry.first;
-        const std::string& msg = entry.second;
+    for (const auto& [msg_offset, msg] : backlog) {
 
         std::size_t sep = msg.find(':');
         std::string key = (sep != std::string::npos) ? msg.substr(0, sep) : msg;
