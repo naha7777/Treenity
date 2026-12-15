@@ -176,22 +176,21 @@ void Server::listTopic(std::string content) {
     std::string reply_id = content.substr(sep + 1);
 
     std::string msg;
-    if (topics.empty()) {
-        msg = "No Topics created yet.";
-    } else {
-        for (std::size_t i = 0; i < topics.size(); ++i) {
-            if (i > 0) {
-                msg += ", ";
+    {
+        std::lock_guard<std::mutex> lock(topics_mtx);
+        if (topics.empty()) {
+            msg = "No Topics created yet.";
+        } else {
+            for (std::size_t i = 0; i < topics.size(); ++i) {
+                if (i > 0) {
+                    msg += ", ";
+                }
+                msg += topics[i]->getName();
             }
-            msg += topics[i]->getName();
         }
     }
 
-    mqd_t reply_mq = mq_open(reply_id.c_str(), O_WRONLY);
-    if (reply_mq != (mqd_t)-1) {
-        mq_send(reply_mq, msg.c_str(), msg.size() + 1, 0);
-        mq_close(reply_mq);
-    }
+    reply(reply_id, msg);
 }
 
 void Server::produceMsg(std::string content) {
