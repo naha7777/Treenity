@@ -133,7 +133,27 @@ The server indexes the subscribers with a hashmap written for this project (no `
 
 ### Prefix matching
 
-<!-- TODO: describe the structure used to match key prefixes and justify the choice. -->
+Consumers can subscribe with a key prefix, and the server must quickly find which consumers a message goes to. We use a **prefix tree (trie)**, implemented in `src/prefix_tree.cpp`.
+
+Each letter of a prefix is one step down the tree, and a consumer is stored on the node where its prefix ends. Prefixes that start the same way share the same beginning of path.
+
+```
+(root) ─ u ─ s ─ e ─ r [c1] ─ . ─ c ─ r ─ e ─ a ─ t ─ e [c2]
+       └ a ─ d ─ m ─ i ─ n [c3]
+```
+
+*Here `c1` subscribed with the prefix `user`, `c2` with `user.create` and `c3` with `admin`.*
+
+- **Lookup**: to find the consumers of a message, we walk down the tree following the letters of the message key and collect the consumers of every node we cross. A prefix matches a key exactly when it is the beginning of that key, so the consumers found on the way are the right ones. The cost depends on the length of the key, not on the number of consumers.
+- **Empty prefix**: consumers with an empty prefix receive every message. They are kept in a separate list, outside the tree, and are added directly to the result without any traversal.
+- **Several consumers**: many consumers can share the same prefix, and prefixes can be nested (`user` and `user.create`): a message with the key `user.create` is delivered to both.
+- **Storage**: each node has an array of 256 child pointers (one per possible byte), so keys with any byte value, including binary keys sent with `--raw`, are handled and a child is reached in constant time. The trade-off is memory: about 2 KB per node. The number of nodes is bounded by the total length of the registered prefixes, which we considered acceptable.
+- **Removal**: when a consumer unsubscribes or changes its prefix, it is removed and the nodes that no longer lead to any consumer are freed, so the tree does not keep growing.
+- **Thread safety**: the class is not thread-safe, so the code that uses it must protect it with its own synchronization.
+
+The tree stores consumer names (`std::string`) rather than `Subscriber` objects, which lets it be tested on its own.
+
+Why a trie: the subject asks for an efficient filter. Testing the prefix of every consumer for every message would cost as much as the number of consumers each time, whereas the trie only walks along the key.
 
 ## Git
 
@@ -160,12 +180,32 @@ The resum is a one line resum, not empty, without final point and in the imperat
 
 ## Testing
 
-<!-- TODO: explain how the prefix-matching unit tests are built and run. -->
+The unit tests use **Google Test** whose sources are included in the repository (`googletest/`). They cover the prefix tree (`src/prefix_tree.cpp`) and are in `tests/test_prefix.cpp`.
+
+Build and run them with:
+
+```
+make test
+```
+
+This compiles Google Test, the test file and `src/prefix_tree.cpp` into an executable named `unit_tests`, then runs it. The program prints one line per test and ends with `[  PASSED  ]` when everything succeeds. It exits with a non-zero code if a test fails.
+
+The tests follow the categories of the subject:
+
+- **Basic prefix matching**: exact match, partial match, no match, a key shorter than the prefix, a prefix that is not at the beginning of the key, case sensitivity.
+- **Empty prefix**: an empty prefix receives all messages, alone or mixed with other prefixes.
+- **Several consumers and nested prefixes**: consumers sharing a prefix, and prefixes like `user` and `user.create` matching the same key.
+- **Data structure operations**: insertion (a duplicate is refused), removal (an unknown prefix or consumer returns `false`), freeing of unused nodes, re-insertion, changing a consumer's prefix.
+- **Edge cases**: empty tree, one-character prefix, special characters and bytes above 127, binary key containing a `'\0'` byte, prefix of 1024 bytes.
+- **Large scale**: 5000 distinct prefixes, and 2000 consumers on the same prefix.
+- **Integration**: 300 consumers with pseudo-random prefixes (a small alphabet, so many prefixes overlap), a third of them removed, then 2000 random keys are matched. The result of the tree is compared with a simple filter that tests every prefix one by one.
 
 ## Resources
 
-[What is Apache Kafka (Red Hat)](https://www.redhat.com/fr/topics/integration/what-is-apache-kafka)
-[nlohmann json](https://github.com/nlohmann/json)
+- [What is Apache Kafka (Red Hat)](https://www.redhat.com/fr/topics/integration/what-is-apache-kafka)
+- [nlohmann json](https://github.com/nlohmann/json)
+- [Google Test](https://github.com/google/googletest)
+- [Trie (Prefix Tree)](https://coddy.tech/visualize/fr/data-structures/trie)
 
 ### Use of AI
 

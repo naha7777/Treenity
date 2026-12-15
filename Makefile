@@ -4,15 +4,15 @@ LDLIBS   := -lrt
 
 GTEST_DIR = googletest/googletest
 GTEST_INCS = -I$(GTEST_DIR)/include -I$(GTEST_DIR)
-GTEST_SRCS = $(GTEST_DIR)/src/gtest-all.cc $(GTEST_DIR)/src/gtest_main.cc
+GTEST_SRCS = $(GTEST_DIR)/src/gtest-all.cc
 
-TEST_SRCS = tests/test_prefix.cpp src/PrefixTrie.cpp
+TEST_SRCS = tests/test_main.cpp tests/test_prefix.cpp src/prefix_tree.cpp
 TEST_BIN = unit_tests
 
 SERVER   := $(wildcard src/main_server.cpp)
 CLIENT   := $(wildcard src/client.cpp)
 
-SERVER_COMMON := src/server.cpp src/topic.cpp src/utils.cpp src/subscriber.cpp src/hashmap.cpp
+SERVER_COMMON := src/server.cpp src/topic.cpp src/utils.cpp src/subscriber.cpp src/hashmap.cpp src/prefix_tree.cpp
 CLIENT_COMMON := src/utils.cpp
 
 all: server client

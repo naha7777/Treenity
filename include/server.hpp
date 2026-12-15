@@ -5,6 +5,7 @@
 #include <mqueue.h>
 #include <string>
 #include <vector>
+#include <memory>
 #include "subscriber.hpp"
 #include "topic.hpp"
 #include "utils.hpp"
@@ -17,10 +18,10 @@ class Server
 {
 
   private:
-    std::vector<Topic>      topics;
-    Hashmap                 clients;
-    std::string             queue_name;
-    mqd_t                   main_mq;
+    std::vector<std::unique_ptr<Topic>> topics;
+    Hashmap                             clients;
+    std::string                         queue_name;
+    mqd_t                               main_mq;
 
     void    dispatcher(const    std::string& cmd);
     void    createTopic(std::string content);
@@ -35,7 +36,7 @@ class Server
 
     void receiver();
 
-    Topic*              getTopic(const std::string& name);
-    std::vector<Topic>* getTopics();
-    void                addTopic(const Topic& topic);
+    Topic*                                  getTopic(const std::string& name);
+    std::vector<std::unique_ptr<Topic>>*    getTopics();
+    void                                    addTopic(const std::string& name);
 };

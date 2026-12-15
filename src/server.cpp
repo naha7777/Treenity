@@ -148,7 +148,7 @@ void Server::createTopic(std::string content)
     }
     else
     {
-        addTopic(Topic(name));
+        addTopic(name);
         msg = "OK";
     }
 
@@ -175,7 +175,7 @@ void Server::listTopic(std::string content) {
             if (i > 0) {
                 msg += ", ";
             }
-            msg += topics[i].getName();
+            msg += topics[i]->getName();
         }
     }
 
@@ -217,18 +217,18 @@ void Server::produceMsg(std::string content) {
 }
 
 Topic* Server::getTopic(const std::string& name) {
-    for (Topic& t : topics) {
-        if (t.getName() == name) {
-            return &t;
+    for (std::unique_ptr<Topic>& t : topics) {
+        if (t->getName() == name) {
+            return t.get();
         }
     }
     return nullptr;
 }
 
-std::vector<Topic>* Server::getTopics() {
+std::vector<std::unique_ptr<Topic>>* Server::getTopics() {
     return &topics;
 }
 
-void Server::addTopic(const Topic& topic) {
-    topics.push_back(topic);
+void Server::addTopic(const std::string& name) {
+    topics.push_back(std::make_unique<Topic>(name));
 }
