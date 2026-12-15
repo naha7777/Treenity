@@ -36,12 +36,12 @@ class PrefixTree {
 		static bool contains(const std::vector<std::string>& list, const std::string& consumer);
 
 	public:
-		PrefixTrie();
-		~PrefixTrie();
+		PrefixTree();
+		~PrefixTree();
 
 		// The tree owns raw pointers: a copy would share the nodes and free them twice.
-		PrefixTrie(const PrefixTrie&) = delete;
-		PrefixTrie& operator=(const PrefixTrie&) = delete;
+		PrefixTree(const PrefixTree&) = delete;
+		PrefixTree& operator=(const PrefixTree&) = delete;
 
 		// Register `consumer` for `prefix` (empty prefix = receives everything).
 		// Returns false if this consumer is already registered with this prefix.
