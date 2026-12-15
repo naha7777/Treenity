@@ -10,6 +10,9 @@
 #include <iostream>
 #include <vector>
 #include <sstream>
+#include <cstdint>
+#include <ctime>
+#include <cerrno>
 #include "utils.hpp"
 
 /*
@@ -195,6 +198,124 @@ int produce(int argc, char* argv[]) {
     return code;
 }
 
+static void printRawRecord(std::int32_t offset, const std::string& key, const std::string& value) {
+    std::int32_t ks = static_cast<std::int32_t>(key.size());
+    std::int32_t vs = static_cast<std::int32_t>(value.size());
+
+    std::cout.write(reinterpret_cast<const char*>(&offset), sizeof(offset));
+    std::cout.write(reinterpret_cast<const char*>(&ks), sizeof(ks));
+    std::cout.write(key.data(), ks);
+    std::cout.write(reinterpret_cast<const char*>(&vs), sizeof(vs));
+    std::cout.write(value.data(), vs);
+    std::cout.flush();
+}
+
+int subscribe(int argc, char* argv[]) {
+    if (argc < 5) {
+        std::cerr << "Error: Bad arguments" << std::endl;
+        return 1;
+    }
+
+    std::string server_ipc = argv[1];
+    std::string topic_name = argv[3];
+    std::string sub_name   = argv[4];
+
+    if (!isValidName(sub_name)) {
+        std::cerr << "Error: invalid client name" << std::endl;
+        return 1;
+    }
+
+    std::string prefix;
+    bool has_offset = false;
+    std::int32_t offset = 0;
+    bool raw_mode = false;
+
+    for (int i = 5; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--prefix" && i + 1 < argc) {
+            prefix = argv[++i];
+        } else if (arg == "--offset" && i + 1 < argc) {
+            has_offset = true;
+            offset = static_cast<std::int32_t>(std::stol(argv[++i]));
+        } else if (arg == "--raw") {
+            raw_mode = true;
+        } else {
+            std::cerr << "Error: Unknown or incomplete option: " << arg << std::endl;
+            return 1;
+        }
+    }
+
+    struct mq_attr attr{};
+    attr.mq_maxmsg = 10;
+    attr.mq_msgsize = 2048;
+
+    std::string sub_ipc = "/queue_" + std::to_string(getpid()) + "_sub";
+    mq_unlink(sub_ipc.c_str());
+    mqd_t sub_mq = mq_open(sub_ipc.c_str(), O_CREAT | O_EXCL | O_RDONLY, 0600, &attr);
+    if (sub_mq == (mqd_t)-1) {
+        perror("mq_open consumer");
+        return 3;
+    }
+
+    std::string req = "SUBSCRIBE:" + topic_name + ":" + sub_name + ":" + prefix + ":"
+                    + (has_offset ? "1:" : "0:") + std::to_string(offset) + ":" + sub_ipc;
+    std::string response;
+    int code = send(server_ipc, req, response);
+    if (code != 0) {
+        mq_close(sub_mq);
+        mq_unlink(sub_ipc.c_str());
+        return code;
+    }
+
+    if (response != "OK") {
+        std::cerr << response << std::endl;
+        mq_close(sub_mq);
+        mq_unlink(sub_ipc.c_str());
+        return 2;
+    }
+
+    std::cout << "subscribed to " << topic_name << std::endl;
+
+    std::vector<char> buf(attr.mq_msgsize + 1);
+    while (running) {
+        struct timespec ts{};
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += 1;
+
+        ssize_t n = mq_timedreceive(sub_mq, buf.data(), attr.mq_msgsize, nullptr, &ts);
+        if (n == -1) {
+            if (errno == EINTR || errno == ETIMEDOUT) {
+                continue;
+            }
+            perror("mq_timedreceive consumer");
+            code = 3;
+            break;
+        }
+
+        std::string incoming(buf.data());
+        std::size_t colon = incoming.find(':');
+        if (colon == std::string::npos) {
+            continue;
+        }
+
+        std::int32_t msg_offset = static_cast<std::int32_t>(std::stol(incoming.substr(0, colon)));
+        std::string payload = incoming.substr(colon + 1);
+
+        if (raw_mode) {
+            std::size_t kv_sep = payload.find(':');
+            std::string key = (kv_sep != std::string::npos) ? payload.substr(0, kv_sep) : payload;
+            std::string val = (kv_sep != std::string::npos) ? payload.substr(kv_sep + 1) : "";
+            printRawRecord(msg_offset, key, val);
+        } else {
+            std::cout << payload << std::endl;
+        }
+    }
+
+    mq_close(sub_mq);
+    mq_unlink(sub_ipc.c_str());
+    return (code == 3) ? 3 : 0;
+}
+
 int dispatcher(int argc, char *argv[]) {
     std::string servid = argv[1];
     std::string cmd = std::string(argv[2]);
@@ -226,6 +347,13 @@ int dispatcher(int argc, char *argv[]) {
             return 1;
         }
         return info(servid, argv[3]);
+    } else if (cmd == "subscribe") {
+        if (argc < 5) {
+            std::cerr << "Error: Bad arguments" << std::endl;
+            std::cerr << "Input example: ./client <ipc_identifier> subscribe <topic_name> <subscriber_name> [--prefix <prefix>] [--offset <offset>] [--raw]" << std::endl;
+            return 1;
+        }
+        return subscribe(argc, argv);
     }
     return 0;
 }

@@ -31,7 +31,7 @@ test:
 	./$(TEST_BIN)
 
 clean:
-	rm -f src/*.o src/*.d server client $(TEST_BIN)
+	rm -f src/*.o src/*.d tests/*.o server client $(TEST_BIN)
 
 re: clean all
 
