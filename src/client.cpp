@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <iostream>
 #include <vector>
+#include <sstream>
 #include "utils.hpp"
 
 /*
@@ -128,36 +129,70 @@ int info(std::string id, const std::string& name) {
 int produce(int argc, char* argv[]) {
     std::string id(argv[1]);
     std::string response;
-
+    std::string line;
     int code = 0;
-    int j = 0;
-    // Raw message
-    if (std::string(argv[4]) == "--raw") {
-        if (argc == 5) {
-            std::cout << "Error: Bad arguments" << std::endl;
-            std::cout << "Input example: ./client <ipc_identifier> produce <topic_name> [--raw] <message>" << std::endl;
-            return 2;
+    int32_t ks;
+    
+    // raw msg
+    if (argc == 5 && std::string(argv[4]) == "--raw") {
+
+        while(std::cin.read(reinterpret_cast<char*>(&ks), sizeof(ks))) {
+            line = "";
+
+            std::string key(ks, '\0');
+            // Truncated msg
+            if (!std::cin.read(&key[0], ks)) {
+                std::cerr << "Error: Message is truncated" << std::endl;
+                return 1;
+            }
+        
+            int32_t vs;
+            if (!std::cin.read(reinterpret_cast<char*>(&vs), sizeof(vs))) {
+                std::cerr << "Error: Message is truncated" << std::endl;
+                return 1;
+            }
+            // Invalid size
+            if (vs + ks < 0 || vs + ks > 1024) {
+                std::cerr << "Error: Invalid message size" << std::endl;
+                return 1;
+            }
+
+            std::string value(vs, '\0');
+            // Truncated msg
+            if (!std::cin.read(&value[0], vs)) {
+                std::cerr << "Error: Message is truncated" << std::endl;
+                return 1;
+            }
+
+            line.append(reinterpret_cast<const char*>(&ks), sizeof(ks));
+            line.append(key);
+            line.append(reinterpret_cast<const char*>(&vs), sizeof(vs));
+            line.append(value);
+            code = send(id, "PRODUCE_RAW:" + std::string(argv[3]) + ":" + line, response);
+
+            // Error management
+            if (hasPrefix(response, "Error:")) {
+                std::cerr << response << std::endl;
+                return 2;
+            }
         }
-        std::cout << "RAW" << std::endl;
-        for (j = 0; j < argc - 5; ++j) {
-            code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + std::string(argv[5+j]), response);
-            // std::cout << "PRODUCE:" + std::string(argv[3]) + std::string(argv[5+j]) << std::endl;
-        }
+
+    // basic msg
     } else {
-        for (j = 0; j < argc - 4; ++j) {
-            code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + std::string(argv[4+j]), response);
-            // std::cout << "PRODUCE:" + std::string(argv[3]) + std::string(argv[4+j]) << std::endl;
+
+        while (std::getline(std::cin, line)) {
+            if (line.empty()) continue;
+            code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + line, response);
+            // std::cout << line << std::endl;
+            
+            // Error Management
+            if (hasPrefix(response, "Error:")) {
+                std::cerr << response << std::endl;
+                return 2;
+            }
         }
     }
-
-    // Error Management
-    if (code != 0) return code;
-
-    if (hasPrefix(response, "Error:")) {
-        std::cerr << response << std::endl;
-        return 2;
-    }
-    return 0;
+    return code;
 }
 
 int dispatcher(int argc, char *argv[]) {
@@ -174,7 +209,7 @@ int dispatcher(int argc, char *argv[]) {
     } else if (cmd == "list") {
         return list(servid);
     } else if (cmd == "produce") {
-        if (argc < 5) {
+        if (argc < 4) {
             std::cout << "Error: Bad arguments" << std::endl;
             std::cout << "Input example: ./client <ipc_identifier> produce <topic_name> [--raw] <message>" << std::endl;
             return 2;
