@@ -206,6 +206,9 @@ The tests follow the categories of the subject:
 - [nlohmann json](https://github.com/nlohmann/json)
 - [Google Test](https://github.com/google/googletest)
 - [Trie (Prefix Tree)](https://coddy.tech/visualize/fr/data-structures/trie)
+- [Sigaction](https://man7.org/linux/man-pages/man2/sigaction.2.html)
+- [POSIX mq_attr](https://aws.github.io/amazon-freertos/202107.00/html2/posix/structmq__attr.html)
+- [mq_getattr](https://man7.org/linux/man-pages/man3/mq_setattr.3.html)
 
 ### Use of AI
 
