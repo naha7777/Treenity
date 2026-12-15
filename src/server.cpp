@@ -278,6 +278,7 @@ void Server::produceRawMsg(std::string content) {
 }
 
 Topic* Server::getTopic(const std::string& name) {
+    std::lock_guard<std::mutex> lock(topics_mtx);
     for (std::unique_ptr<Topic>& t : topics) {
         if (t->getName() == name) {
             return t.get();
@@ -287,9 +288,11 @@ Topic* Server::getTopic(const std::string& name) {
 }
 
 std::vector<std::unique_ptr<Topic>>* Server::getTopics() {
+    std::lock_guard<std::mutex> lock(topics_mtx);
     return &topics;
 }
 
 void Server::addTopic(const std::string& name) {
-    topics.push_back(std::make_unique<Topic>(name));
+    std::lock_guard<std::mutex> lock(topics_mtx);
+    topics.push_back(std::make_unique<Topic>(name, &clients));
 }
