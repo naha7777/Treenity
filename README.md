@@ -205,6 +205,7 @@ The tests follow the categories of the subject:
 - [What is Apache Kafka (Red Hat)](https://www.redhat.com/fr/topics/integration/what-is-apache-kafka)
 - [nlohmann json](https://github.com/nlohmann/json)
 - [Google Test](https://github.com/google/googletest)
+- [Trie (Prefix Tree)](https://coddy.tech/visualize/fr/data-structures/trie)
 
 ### Use of AI
 
