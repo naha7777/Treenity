@@ -23,6 +23,10 @@ Server::Server()
         main_mq((mqd_t)-1) {}
 
 Server::~Server() {
+    {
+        std::lock_guard<std::mutex> lock(topics_mtx);
+        topics.clear();
+    }
     if (main_mq != (mqd_t)-1) {
         mq_close(main_mq);
         mq_unlink(queue_name.c_str());
@@ -172,22 +176,21 @@ void Server::listTopic(std::string content) {
     std::string reply_id = content.substr(sep + 1);
 
     std::string msg;
-    if (topics.empty()) {
-        msg = "No Topics created yet.";
-    } else {
-        for (std::size_t i = 0; i < topics.size(); ++i) {
-            if (i > 0) {
-                msg += ", ";
+    {
+        std::lock_guard<std::mutex> lock(topics_mtx);
+        if (topics.empty()) {
+            msg = "No Topics created yet.";
+        } else {
+            for (std::size_t i = 0; i < topics.size(); ++i) {
+                if (i > 0) {
+                    msg += ", ";
+                }
+                msg += topics[i]->getName();
             }
-            msg += topics[i]->getName();
         }
     }
 
-    mqd_t reply_mq = mq_open(reply_id.c_str(), O_WRONLY);
-    if (reply_mq != (mqd_t)-1) {
-        mq_send(reply_mq, msg.c_str(), msg.size() + 1, 0);
-        mq_close(reply_mq);
-    }
+    reply(reply_id, msg);
 }
 
 void Server::produceMsg(std::string content) {
@@ -275,6 +278,7 @@ void Server::produceRawMsg(std::string content) {
 }
 
 Topic* Server::getTopic(const std::string& name) {
+    std::lock_guard<std::mutex> lock(topics_mtx);
     for (std::unique_ptr<Topic>& t : topics) {
         if (t->getName() == name) {
             return t.get();
@@ -284,9 +288,11 @@ Topic* Server::getTopic(const std::string& name) {
 }
 
 std::vector<std::unique_ptr<Topic>>* Server::getTopics() {
+    std::lock_guard<std::mutex> lock(topics_mtx);
     return &topics;
 }
 
 void Server::addTopic(const std::string& name) {
-    topics.push_back(std::make_unique<Topic>(name));
+    std::lock_guard<std::mutex> lock(topics_mtx);
+    topics.push_back(std::make_unique<Topic>(name, &clients));
 }
