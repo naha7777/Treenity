@@ -28,6 +28,7 @@ class Server
     void    listTopic(std::string   content);
     void    infoClient(std::string  content);
     void    produceMsg(std::string content);
+    void    produceRawMsg(std::string content);
     void    reply(const std::string& reply_id, const std::string& msg);
 
   public:

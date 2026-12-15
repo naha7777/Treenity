@@ -66,8 +66,8 @@ void Server::receiver(){
             perror("mq_timedreceive");
             break;
         }
-        buffer[n] = '\0';
-        dispatcher(std::string(buffer));
+        std::string content(buffer, n);
+        dispatcher(content);
     }
 
     // Closing on sig catch, properly closing resources on stderr
@@ -97,6 +97,10 @@ void Server::dispatcher(const std::string &cmd)
     else if (hasPrefix(cmd, "PRODUCE:"))
     {
         Server::produceMsg(cmd);
+    }
+    else if (hasPrefix(cmd, "PRODUCE_RAW:"))
+    {
+        Server::produceRawMsg(cmd);
     }
 }
 
@@ -210,9 +214,63 @@ void Server::produceMsg(std::string content) {
     }
 
     // Reponse
-    mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
+    mqd_t mq = mq_open(id.c_str(), O_WRONLY, 0666, nullptr);
     mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
 
+    mq_close(mq);
+}
+
+void Server::produceRawMsg(std::string content) {
+    // Parsing
+    trimPrefix(content, "PRODUCE_RAW:");
+
+    size_t topicEnd = content.find(':');
+    size_t cidPos = content.rfind(':');
+    if (topicEnd == std::string::npos || cidPos <= topicEnd) {
+        std::cerr << "Error: Can't find respond queue" << std::endl;
+        return;
+    }
+
+    std::string topicName = content.substr(0, topicEnd);
+    std::string payload = content.substr(topicEnd + 1, cidPos - topicEnd - 1);
+    std::string id = content.substr(cidPos + 1);
+
+    Topic* topic = this->getTopic(topicName);
+
+    // Generate Msg
+    std::string msg = "";
+    if (topic == nullptr) {
+        msg += "Error: Topic does not exist";
+    } else if (payload.size() < 4) {
+        msg = "Error: Message is truncated";
+    } else {
+        int32_t ks, vs;
+        memcpy(&ks, payload.data(), 4);
+
+        if (ks < 0 || payload.size() < 4u + ks + 4) {
+            msg = "Error: Invalid key size";
+        } else {
+            std::string key(payload.data() + 4, ks);
+            memcpy(&vs, payload.data() + 4 + ks, 4);
+
+            if (vs < 0 || payload.size() < 4u + ks + 4 + vs) {
+                msg = "Error: Invalid body size";
+            } else {
+                std::string value(payload.data() + 8 + ks, vs);
+                topic->addMessage(key + ":" + value);
+                msg = "OK";
+            }
+        }
+    }
+
+    // Reponse
+    mqd_t mq = mq_open(id.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1) {
+        perror("mq_open reply");
+        return;
+    }
+    if (mq_send(mq, msg.data(), msg.size(), 0) == -1)
+        perror("mq_send reply");
     mq_close(mq);
 }
 
