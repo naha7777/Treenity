@@ -103,6 +103,20 @@ A message queue is one-way, so every request uses two queues:
 
 <!-- TODO: describe the dedicated queue used to deliver messages to a subscribed consumer. -->
 
+## Team and organization
+
+### Work distribution
+
+The list below comes from the commit history (`git log`). It shows where each person committed the most, not an exclusive ownership: several people touched shared files such as the `Makefile` or `server.cpp`.
+
+- **anacharp**: project setup (first `Makefile`, `commit-msg` hook, `gitinette`, `.gitignore`, first README), the hashmap (chaining implementation, `const` lookup, move of the clients from a `std::vector` to the hashmap), the commands `info` on the client side,. Also the split of `topic` and `utils` into header and source files.
+- **frrenaux**: unit-test setup (googletest, `test` target of the `Makefile`), SIGTERM handling in the server and the client, the move from a blocking `mq_receive` to `mq_timedreceive`, the first declaration of the hashmap files, the `Subscriber` class, and the split of the server into `server.hpp`, `server.cpp` and `main_server.cpp`.
+- **tcolson**: the client-to-server exchange (the `send` function, the reply queue, the dispatcher, error handling), the commands `create`, `list` and `produce` on the client side, the matching handlers on the server side (command parsing, topic creation, duplicate detection, topic listing), and the prefix helper functions in `utils`.
+
+### Workflow
+
+The team works with Git on feature branches named `<type>/<name>` (for example `feat/hashmap`), merged into `main` with merge commits. Commit messages follow the convention described in the [Git](#git) section, checked by the `commit-msg` hook and by `gitinette`.
+
 ## Data Structures
 
 ### Client metadata hashmap
