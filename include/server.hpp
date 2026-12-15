@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <mutex>
 #include "subscriber.hpp"
 #include "topic.hpp"
 #include "utils.hpp"
@@ -19,6 +20,7 @@ class Server
 
   private:
     std::vector<std::unique_ptr<Topic>> topics;
+    mutable std::mutex                  topics_mtx;
     Hashmap                             clients;
     std::string                         queue_name;
     mqd_t                               main_mq;
