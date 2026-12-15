@@ -17,10 +17,10 @@ class Server
 {
 
   private:
-    std::vector<Topic>      topics;
-    Hashmap                 clients;
-    std::string             queue_name;
-    mqd_t                   main_mq;
+    std::vector<std::unique_ptr<Topic>> topics;
+    Hashmap                             clients;
+    std::string                         queue_name;
+    mqd_t                               main_mq;
 
     void    dispatcher(const    std::string& cmd);
     void    createTopic(std::string content);
