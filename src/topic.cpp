@@ -121,3 +121,16 @@ std::vector<std::string> Topic::consumersFor(const std::string& key) {
     std::lock_guard<std::mutex> lock(mtx);
     return consumers.match(key);
 }
+
+std::vector<std::pair<std::int32_t, std::string>> Topic::messagesFrom(std::int32_t start_offset) {
+    std::lock_guard<std::mutex> lock(mtx);
+    std::vector<std::pair<std::int32_t, std::string>> result;
+    if (start_offset < 0) {
+        start_offset = 0;
+    }
+    std::size_t idx = static_cast<std::size_t>(start_offset);
+    for (; idx < content.size(); ++idx) {
+        result.emplace_back(static_cast<std::int32_t>(idx), content[idx]);
+    }
+    return result;
+}

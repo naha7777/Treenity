@@ -106,6 +106,10 @@ void Server::dispatcher(const std::string &cmd)
     {
         Server::produceRawMsg(cmd);
     }
+    else if (hasPrefix(cmd, "SUBSCRIBE:"))
+    {
+        Server::handleSubscribe(cmd);
+    }
 }
 
 void Server::reply(const std::string& reply_id, const std::string& msg)
@@ -275,6 +279,96 @@ void Server::produceRawMsg(std::string content) {
     if (mq_send(mq, msg.data(), msg.size(), 0) == -1)
         perror("mq_send reply");
     mq_close(mq);
+}
+
+void Server::handleSubscribe(std::string content) {
+    trimPrefix(content, "SUBSCRIBE:");
+
+    // Format : <topic>:<client_id>:<prefix>:<has_offset>:<offset>:<consumer_ipc>:<reply_mq>
+    std::size_t p7 = content.rfind(':');
+    if (p7 == std::string::npos) return;
+    std::string reply_id = content.substr(p7 + 1);
+    std::string rest = content.substr(0, p7);
+
+    std::size_t p6 = rest.rfind(':');
+    if (p6 == std::string::npos) return;
+    std::string consumer_ipc = rest.substr(p6 + 1);
+    rest = rest.substr(0, p6);
+
+    std::size_t p5 = rest.rfind(':');
+    if (p5 == std::string::npos) return;
+    std::int32_t custom_offset = static_cast<std::int32_t>(std::stol(rest.substr(p5 + 1)));
+    rest = rest.substr(0, p5);
+
+    std::size_t p4 = rest.rfind(':');
+    if (p4 == std::string::npos) return;
+    bool has_custom_offset = (rest.substr(p4 + 1) == "1");
+    rest = rest.substr(0, p4);
+
+    std::size_t p1 = rest.find(':');
+    std::size_t p2 = (p1 == std::string::npos) ? std::string::npos : rest.find(':', p1 + 1);
+    if (p1 == std::string::npos || p2 == std::string::npos) {
+        reply(reply_id, "Error: Invalid subscribe format");
+        return;
+    }
+
+    std::string topic_name = rest.substr(0, p1);
+    std::string client_id  = rest.substr(p1 + 1, p2 - p1 - 1);
+    std::string prefix     = rest.substr(p2 + 1);
+
+    Topic* topic = getTopic(topic_name);
+    if (topic == nullptr) {
+        reply(reply_id, "Error: Topic does not exist");
+        return;
+    }
+
+    std::int32_t start_offset = has_custom_offset ? custom_offset : 0;
+
+    {
+        std::lock_guard<std::mutex> lock(clients_mtx);
+        Subscriber* existing = clients.find(client_id);
+        if (existing != nullptr) {
+            if (existing->isConnected()) {
+                reply(reply_id, "Error: Duplicate client name");
+                return;
+            }
+            existing->reconnect(topic_name, consumer_ipc, prefix, has_custom_offset, custom_offset);
+            start_offset = existing->getOffset();
+        } else {
+            Subscriber sub(client_id, topic_name, consumer_ipc, prefix, start_offset);
+            if (!clients.insert(sub)) {
+                reply(reply_id, "Error: Failed to register client");
+                return;
+            }
+        }
+    }
+
+    topic->subscribe(prefix, client_id);
+    reply(reply_id, "OK");
+
+    // Envoi des messages déjà présents à partir de start_offset + mise à jour de l'offset (N + 1)
+    auto backlog = topic->messagesFrom(start_offset);
+    for (const auto& entry : backlog) {
+        std::int32_t msg_offset = entry.first;
+        const std::string& msg = entry.second;
+
+        std::size_t sep = msg.find(':');
+        std::string key = (sep != std::string::npos) ? msg.substr(0, sep) : msg;
+
+        if (prefix.empty() || key.rfind(prefix, 0) == 0) {
+            std::string wire = std::to_string(msg_offset) + ":" + msg;
+            mqd_t sub_mq = mq_open(consumer_ipc.c_str(), O_WRONLY);
+            if (sub_mq != (mqd_t)-1) {
+                mq_send(sub_mq, wire.c_str(), wire.size() + 1, 0);
+                mq_close(sub_mq);
+            }
+            std::lock_guard<std::mutex> lock(clients_mtx);
+            Subscriber* sub = clients.find(client_id);
+            if (sub != nullptr) {
+                sub->commitOffset(msg_offset + 1);
+            }
+        }
+    }
 }
 
 Topic* Server::getTopic(const std::string& name) {

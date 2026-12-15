@@ -24,6 +24,7 @@ class Server
     Hashmap                             clients;
     std::string                         queue_name;
     mqd_t                               main_mq;
+    mutable std::mutex                  clients_mtx;
 
     void    dispatcher(const    std::string& cmd);
     void    createTopic(std::string content);
@@ -32,6 +33,7 @@ class Server
     void    produceMsg(std::string content);
     void    produceRawMsg(std::string content);
     void    reply(const std::string& reply_id, const std::string& msg);
+    void    handleSubscribe(std::string content);
 
   public:
     Server();

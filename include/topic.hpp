@@ -44,4 +44,5 @@ class Topic {
         bool                        subscribe(const std::string& prefix, const std::string& consumer);
         bool                        unsubscribe(const std::string& prefix, const std::string& consumer);
         std::vector<std::string>    consumersFor(const std::string& key);
+        std::vector<std::pair<std::int32_t, std::string>> messagesFrom(std::int32_t start_offset);
 };
