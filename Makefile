@@ -12,7 +12,7 @@ TEST_BIN = unit_tests
 SERVER   := $(wildcard src/main_server.cpp)
 CLIENT   := $(wildcard src/client.cpp)
 
-SERVER_COMMON := src/server.cpp src/topic.cpp src/utils.cpp src/subscriber.cpp src/hashmap.cpp
+SERVER_COMMON := src/server.cpp src/topic.cpp src/utils.cpp src/subscriber.cpp src/hashmap.cpp src/prefix_tree.cpp
 CLIENT_COMMON := src/utils.cpp
 
 all: server client
