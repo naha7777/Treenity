@@ -51,7 +51,7 @@ bool listen(mqd_t lmq, std::string& response) {
 int send(std::string& id, std::string msg, std::string& response) {
     struct mq_attr attr{};
     attr.mq_maxmsg = 10;
-    attr.mq_msgsize = 256;
+    attr.mq_msgsize = 2048;
 
     // Listening queue
     std::string cid = "/queue_" + std::to_string(getpid());
@@ -82,7 +82,7 @@ int send(std::string& id, std::string msg, std::string& response) {
 }
 
 // Ask server to create a new topic
-// Create a unique queue so server can answer and give result 
+// Create a unique queue so server can answer and give result
 int create(std::string id, const std::string& name) {
     std::string response;
     int code = send(id, "CREATE:" + name, response);
