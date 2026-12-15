@@ -94,6 +94,10 @@ void Server::dispatcher(const std::string &cmd)
     {
         Server::infoClient(cmd);
     }
+    else if (hasPrefix(cmd, "PRODUCE:"))
+    {
+        Server::produceMsg(cmd);
+    }
 }
 
 void Server::reply(const std::string& reply_id, const std::string& msg)
@@ -180,6 +184,36 @@ void Server::listTopic(std::string content) {
         mq_send(reply_mq, msg.c_str(), msg.size() + 1, 0);
         mq_close(reply_mq);
     }
+}
+
+void Server::produceMsg(std::string content) {
+    // Parsing
+    trimPrefix(content, "PRODUCE:");
+
+    std::string id = content.substr(content.rfind(":"));
+    trimPrefix(id, ":");
+
+    Topic* topic = this->getTopic(content.substr(0, content.find(":")));
+
+    // Generate message
+    std::string msg = "";
+    if (topic == nullptr) {
+        msg += "Error: Topic does not exist";
+    } else {
+        std::string payload = content.substr(content.find(":")+1, content.rfind(":")-2);
+        if (payload.find(":") == std::string::npos) {
+            msg += "Error: Message must be sent with key:body format";
+        } else {
+            topic->addMessage(content.substr(content.find(":")+1, content.rfind(":")-2));
+            msg += "OK";
+        }
+    }
+
+    // Reponse
+    mqd_t mq = mq_open(id.c_str(), O_CREAT | O_WRONLY, 0666, nullptr);
+    mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
+
+    mq_close(mq);
 }
 
 Topic* Server::getTopic(const std::string& name) {
