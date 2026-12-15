@@ -23,6 +23,10 @@ Server::Server()
         main_mq((mqd_t)-1) {}
 
 Server::~Server() {
+    {
+        std::lock_guard<std::mutex> lock(topics_mtx);
+        topics.clear();
+    }
     if (main_mq != (mqd_t)-1) {
         mq_close(main_mq);
         mq_unlink(queue_name.c_str());
