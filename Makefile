@@ -4,9 +4,9 @@ LDLIBS   := -lrt
 
 GTEST_DIR = googletest/googletest
 GTEST_INCS = -I$(GTEST_DIR)/include -I$(GTEST_DIR)
-GTEST_SRCS = $(GTEST_DIR)/src/gtest-all.cc $(GTEST_DIR)/src/gtest_main.cc
+GTEST_SRCS = $(GTEST_DIR)/src/gtest-all.cc
 
-TEST_SRCS = tests/test_prefix.cpp src/PrefixTrie.cpp
+TEST_SRCS = tests/test_main.cpp tests/test_prefix.cpp src/prefix_tree.cpp
 TEST_BIN = unit_tests
 
 SERVER   := $(wildcard src/main_server.cpp)
