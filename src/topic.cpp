@@ -15,3 +15,12 @@ std::string Topic::getMsg(int i) {
 std::string Topic::getName() {
     return name;
 }
+
+bool Topic::subscribe(const std::string& prefix, const std::string& consumer) {
+    std::lock_guard<std::mutex> lock(mtx);
+    return consumers.insert(prefix, consumer);
+}
+std::vector<std::string> Topic::consumersFor(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mtx);
+    return consumers.match(key);
+}
