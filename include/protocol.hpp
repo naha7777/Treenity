@@ -1,0 +1,10 @@
+#pragma once
+
+// Constants shared by the server and the client.
+// Keeping them in one place avoids one side being changed without the other.
+
+constexpr long  QUEUE_MAXMSG    = 10; // max pending messages per queue
+
+constexpr long  QUEUE_MSGSIZE   = 2048; // max size of one message (1024 key+body + header)
+
+constexpr int   REPLY_WAIT_SEC  = 5; // client gives up after this (exit code 3)
