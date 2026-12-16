@@ -212,15 +212,11 @@ void Server::listTopic(std::string content) {
     std::string msg;
     {
         std::lock_guard<std::mutex> lock(topics_mtx);
-        if (topics.empty()) {
-            msg = "No Topics created yet.";
-        } else {
-            for (std::size_t i = 0; i < topics.size(); ++i) {
-                if (i > 0) {
-                    msg += ",";
-                }
-                msg += topics[i]->getName();
+        for (std::size_t i = 0; i < topics.size(); ++i) {
+            if (i > 0) {
+                msg += ",";
             }
+            msg += topics[i]->getName();
         }
     }
 
