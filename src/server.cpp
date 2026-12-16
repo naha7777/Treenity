@@ -187,7 +187,7 @@ void Server::listTopic(std::string content) {
         } else {
             for (std::size_t i = 0; i < topics.size(); ++i) {
                 if (i > 0) {
-                    msg += ", ";
+                    msg += ",";
                 }
                 msg += topics[i]->getName();
             }
