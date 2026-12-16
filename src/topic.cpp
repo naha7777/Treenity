@@ -1,6 +1,7 @@
 #include "topic.hpp"
 #include "hashmap.hpp"
 #include "subscriber.hpp"
+#include "protocol.hpp"
 #include <mqueue.h>
 #include <stdexcept>
 #include <cstring>
@@ -20,16 +21,42 @@ Topic::~Topic() {
     }
 }
 
-void Topic::sendWire(const std::string& ipc, const std::string& wire) {
-    if (ipc.empty()) return;
+bool Topic::sendWire(const std::string& ipc, const std::string& wire) {
+    if (ipc.empty())
+        return false;
     mqd_t mq = mq_open(ipc.c_str(), O_WRONLY);
-    if (mq == (mqd_t)-1) return;
+    if (mq == (mqd_t)-1)
+        return false;
 
-    struct timespec ts{};
-    clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += 1;   // a dead consumer must not freeze the topic forever
-    mq_timedsend(mq, wire.c_str(), wire.size() + 1, 0, &ts);
+    bool ok = false;
+    for (int attempt = 0; attempt < SEND_RETRIES && !ok; ++attempt)
+    {
+        struct timespec ts{};
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += 1;
+        if (mq_timedsend(mq, wire.c_str(), wire.size() + 1, 0, &ts) == 0)
+            ok = true;
+        else if (errno != ETIMEDOUT && errno != EINTR)
+            break;
+    }
     mq_close(mq);
+    return ok;
+}
+
+void Topic::dropConsumer(const std::string &id, const std::string &ipc)
+{
+    if (clients_map == nullptr || clients_mtx == nullptr)
+        return;
+    std::string prefix;
+    {
+        std::lock_guard<std::mutex> lock(*clients_mtx);
+        Subscriber *sub = clients_map->find(id);
+        if (sub == nullptr || !sub->isConnected() || sub->getIpcPath() != ipc)
+            return;
+        prefix = sub->getPrefix();
+        sub->disconnect();
+    }
+    unsubscribe(prefix, id);
 }
 
 std::string Topic::encodeWire(std::int32_t offset, const Message& msg) {
@@ -60,7 +87,10 @@ void Topic::enqueueSubscribe(const std::string& prefix, const std::string& clien
 
         for (const auto& [off, msg] : backlog) {
             if (prefix.empty() || msg.key.rfind(prefix, 0) == 0)
-                sendWire(ipc, encodeWire(off, msg));
+                if (!sendWire(ipc, encodeWire(off, msg))) {
+                    dropConsumer(client_id, ipc);
+                    break;
+                }
         }
     });
 }
@@ -113,7 +143,8 @@ void Topic::deliverToMatchingConsumers(std::int32_t msg_offset, const Message& m
                 continue;
             ipc = sub->getIpcPath();  // copy, then release the lock
         }
-        sendWire(ipc, wire);  // no mutex held here
+        if (!sendWire(ipc, wire))
+            dropConsumer(sub_id, ipc);
     }
 }
 

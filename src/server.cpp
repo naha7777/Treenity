@@ -82,6 +82,7 @@ void Server::receiver(){
 
     // Closing on sig catch, properly closing resources on stderr
     std::cerr << "Clean stop..." << std::endl;
+    shutdownConsumers(mq, buffer, attr.mq_msgsize);
     delete[] buffer;
     mq_close(mq);
     mq_unlink(queue_name.c_str());

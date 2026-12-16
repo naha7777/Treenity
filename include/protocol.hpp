@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 // Constants shared by the server and the client.
 // Keeping them in one place avoids one side being changed without the other.
 
@@ -17,3 +19,5 @@ constexpr       std::size_t MAX_KEY_BODY     = 1024; // subject: max size of key
 constexpr const char*       SHUTDOWN_SENTINEL = "SHUTDOWN";
 
 constexpr       int         SHUTDOWN_WAIT_SEC = 5; // subject VI.8: wait for the commits, then exit
+
+constexpr       int         SEND_RETRIES      = 5; // essais d'1 s avant d'abandonner un consommateur
