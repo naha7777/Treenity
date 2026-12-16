@@ -198,26 +198,38 @@ void Server::listTopic(std::string content) {
 }
 
 void Server::produceMsg(std::string content) {
-    // Parsing
+    // Parsing. The client sends : PRODUCE:<topic>:<key>:<body>:<reply queue>
+    //   - the reply queue is after the LAST ':' (a queue name never contains ':')
+    //   - the topic name ends at the FIRST ':' of what is left
+    //   - the message (key:body) is everything between the topic and the reply queue.
+    //     It can contain ':' itself (ex: a JSON body).
+    // We cut the reply queue first, then the topic: no length to calculate.
     trimPrefix(content, "PRODUCE:");
 
-    std::string id = content.substr(content.rfind(":"));
-    trimPrefix(id, ":");
+    std::size_t idPos = content.rfind(':');
+    if (idPos == std::string::npos) {
+        std::cerr << "Error: Can't find respond queue" << std::endl;
+        return; // nobody to answer to
+    }
+    std::string id = content.substr(idPos + 1);
+    std::string rest = content.substr(0, idPos); // <topic>:<key>:<body>
 
-    Topic* topic = this->getTopic(content.substr(0, content.find(":")));
+    std::size_t topicEnd = rest.find(':');
+    std::string topicName = rest.substr(0, topicEnd); // no ':' at all -> the whole text
+    std::string payload = (topicEnd == std::string::npos) ? "" : rest.substr(topicEnd + 1);
+
+    Topic* topic = this->getTopic(topicName);
 
     // Generate message
     std::string msg = "";
     if (topic == nullptr) {
         msg += "Error: Topic does not exist";
+    } else if (payload.find(":") == std::string::npos) {
+        msg += "Error: Message must be sent with key:body format";
     } else {
-        std::string payload = content.substr(content.find(":")+1, content.rfind(":")-2);
-        if (payload.find(":") == std::string::npos) {
-            msg += "Error: Message must be sent with key:body format";
-        } else {
-            topic->addMessage(content.substr(content.find(":")+1, content.rfind(":")-2));
-            msg += "OK";
-        }
+        // The topic thread stores the message, gives it its offset and delivers it
+        topic->enqueueMessage(payload);
+        msg += "OK";
     }
 
     // Reponse
@@ -264,7 +276,7 @@ void Server::produceRawMsg(std::string content) {
                 msg = "Error: Invalid body size";
             } else {
                 std::string value(payload.data() + 8 + ks, vs);
-                topic->addMessage(key + ":" + value);
+                topic->enqueueMessage(key + ":" + value);
                 msg = "OK";
             }
         }
@@ -297,7 +309,7 @@ void Server::handleSubscribe(std::string content) {
 
     std::size_t p5 = rest.rfind(':');
     if (p5 == std::string::npos) return;
-    std::int32_t custom_offset = static_cast<std::int32_t>(std::stol(rest.substr(p5 + 1)));
+
     rest = rest.substr(0, p5);
 
     std::size_t p4 = rest.rfind(':');
