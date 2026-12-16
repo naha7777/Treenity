@@ -21,36 +21,57 @@ Programs communicate with each other through inter-process communication (see [I
 
 ### Compilation
 
-```
+```bash
 make          # builds both ./server and ./client
 make server   # builds ./server only
 make client   # builds ./client only
-make clean    # removes the object files and the executables
+make test     # builds and runs unit tests (./unit_tests)
+make clean    # removes object files, dependency files and executables
 make re       # clean, then rebuild everything
 ```
 
-The code is compiled with `-std=c++17 -Wall -Wextra -Werror -pthread` and linked with `-lrt`.
+The code is compiled with `-std=c++17 -Wall -Wextra -Werror -pthread -Iinclude -MMD -MP` and linked with `-lrt`.
 
 ### Execution
 
 Start the server in a first terminal and keep it running:
 
-```
+```bash
 ./server
 ```
 
 It prints its IPC identifier on the standard output (for example `/queue_12345`). The identifier contains the PID of the server, so it is different each time the server is started.
 
-In a second terminal, give this identifier to the client:
+In a second terminal, pass this identifier to `./client`:
 
+```bash
+# Topic management
+./client <ipc_identifier> create <topic_name>
+./client <ipc_identifier> list
+
+# Publishing messages (reads lines formatted as key:body from stdin)
+printf "user.login:alice\norder.paid:99\n" | ./client <ipc_identifier> produce <topic_name>
+
+# Publishing raw binary messages ([4-byte key_size][key][4-byte value_size][value])
+./client <ipc_identifier> produce <topic_name> --raw < payload.bin
+
+# Subscribing to a topic (streams matching messages until Ctrl+C or server shutdown)
+./client <ipc_identifier> subscribe <topic_name> <subscriber_name> [--prefix <prefix>] [--offset <offset>] [--raw]
+
+# Inspecting subscriber metadata (topic, committed offset, prefix, consumer queue)
+./client <ipc_identifier> info <subscriber_name>
 ```
-./client <ipc_identifier> create <topic_name>   # prints "topic created"
-./client <ipc_identifier> list                  # prints the existing topics
-```
 
-Stop the server with `Ctrl+C` (SIGINT) or with SIGTERM: it removes its message queue before exiting.
+#### Client exit codes
 
-<!-- TODO: document produce, subscribe and info once they are implemented and tested. -->
+| Code | Meaning |
+| ---- | ------- |
+| `0` | Success, or clean consumer exit on `SIGINT`/`SIGTERM` or server shutdown |
+| `1` | Invalid CLI arguments, invalid names/offsets, or local system error |
+| `2` | Server-side error (unknown topic, duplicate topic/subscriber name, malformed payload) |
+| `3` | Request timeout (`REPLY_WAIT_SEC`) or unreachable/dead server |
+
+Stop the server with `Ctrl+C` (`SIGINT`) or `SIGTERM`: it notifies connected consumers with `SHUTDOWN`, waits up to `SHUTDOWN_WAIT_SEC` seconds for final acknowledgements, and unlinks its message queue before exiting.
 
 
 ## Architecture
@@ -59,35 +80,51 @@ Stop the server with `Ctrl+C` (SIGINT) or with SIGTERM: it removes its message q
 
 | File | Role |
 | ---- | ---- |
-| `src/main_server.cpp` | Entry point of `./server`: installs the SIGINT/SIGTERM handlers, creates the `Server` and starts it |
-| `src/server.cpp`, `include/server.hpp` | `Server` class: main queue, receive loop, command dispatch |
-| `src/topic.cpp`, `include/topic.hpp` | `Topic` class: a named topic and its messages |
-| `src/subscriber.cpp`, `include/subscriber.hpp` | `Subscriber` class: the metadata the server keeps for a consumer |
-| `src/hashmap.cpp`, `include/hashmap.hpp` | Hand-written hashmap indexing the subscribers |
-| `src/client.cpp` | Entry point of `./client` (all the subcommands) |
-| `src/utils.cpp`, `include/utils.hpp` | String helpers shared by the server and the client |
+| `src/main_server.cpp` | Entry point of `./server`: installs `SIGINT`/`SIGTERM` handlers, creates `Server`, and starts it |
+| `src/server.cpp`, `include/server.hpp` | `Server` class: main queue, receive loop, command dispatch, and graceful consumer shutdown |
+| `src/topic.cpp`, `include/topic.hpp` | `Topic` class: per-topic worker thread, message log (`Message {key, value}`), and wire framing |
+| `src/subscriber.cpp`, `include/subscriber.hpp` | `Subscriber` class: metadata the server keeps for a consumer |
+| `src/hashmap.cpp`, `include/hashmap.hpp` | Hand-written separate-chaining hashmap indexing subscribers by name |
+| `src/prefix_tree.cpp`, `include/prefix_tree.hpp` | 256-way byte trie matching message keys against subscribed prefixes |
+| `src/main_client.cpp` | Entry point of `./client`: parses CLI subcommands and options |
+| `src/client.cpp`, `include/client.hpp` | `Client` class: request/reply exchanges, `produce`, `subscribe`, `ACK`, and `DISCONNECT` |
+| `include/protocol.hpp` | Shared protocol constants (`QUEUE_MAXMSG`, `QUEUE_MSGSIZE`, `MAX_KEY_BODY`, `SHUTDOWN_SENTINEL`) |
+| `src/utils.cpp`, `include/utils.hpp` | String helpers, `parseInt32`, validation, and reply helper shared by server and client |
 
 ### Server loop
 
 The server creates its main message queue (permissions `0600`, so only the owner can use it), then loops on `mq_timedreceive` with a timeout of one second. Each message received is dispatched according to its command prefix. The timeout makes sure the loop checks the `running` flag regularly, even if a signal arrives just before the program starts waiting.
 
-On SIGINT or SIGTERM, a handler sets `running` to `0` (the handlers are installed with `sigaction`, without `SA_RESTART`). The loop then ends, the main queue is closed and unlinked, and the program exits.
+On `SIGINT` or `SIGTERM`, a handler sets `running` to `0` (the handlers are installed with `sigaction`, without `SA_RESTART`). The loop then ends, `shutdownConsumers` notifies active subscribers and drains final `ACK`/`DISCONNECT` messages, and the main queue is closed and unlinked before exiting.
 
 ### Threading model per topic
 
-<!-- TODO: describe the thread/routine model used for each topic. -->
+Each `Topic` owns a dedicated `std::thread` (`worker`) running `processLoop()`, fed by an internal FIFO task queue (`std::queue<std::function<void()>>`).
+
+- **Non-blocking dispatch**: when the server receives `PRODUCE`, `PRODUCE_RAW`, or `SUBSCRIBE`, it pushes a task onto the target topic's queue (`enqueueMessage` or `enqueueSubscribe`) and immediately returns to `mq_timedreceive`.
+- **Sequential per-topic ordering**: all backlog replays and live deliveries for a given topic execute sequentially on that topic's worker thread, guaranteeing monotonically increasing offsets and consistent delivery order without cross-topic blocking.
+- **Clean teardown**: when a `Topic` is destroyed, `stop_requested` is set, the condition variable is notified, and `worker.join()` drains remaining tasks before exit.
 
 ### Synchronization strategy
 
-<!-- TODO: describe how the shared state is protected. -->
+Shared state is protected by fine-grained mutexes to avoid contention between topics and the main receive loop:
+
+- **`Server::topics_mtx`**: protects the server's list of `Topic` instances during topic lookup, creation, and listing (`getTopic`, `addTopic`, `listTopic`).
+- **`Server::clients_mtx`**: protects the `Hashmap` of `Subscriber` objects shared between the main server thread (handling `INFO`, `ACK`, `DISCONNECT`, and shutdown) and topic worker threads (looking up consumer IPC paths during delivery).
+- **`Topic::mtx` & `Topic::cv`**: each topic has its own mutex and condition variable guarding its task queue, message vector (`content`), and `PrefixTree` (`consumers`).
+- **Bounded delivery outside locks**: `Topic::sendWire` opens and writes to consumer queues using timed sends (`mq_timedsend`) with retries rather than blocking indefinitely; if a consumer queue stays full or unresponsive, the consumer is dropped from the `PrefixTree` while preserving its last committed offset in the hashmap.
+
 
 ## IPC Choice
 
-The project uses **POSIX message queues** (`<mqueue.h>`: `mq_open`, `mq_send`, `mq_timedreceive`, `mq_close`, `mq_unlink`).
+The project uses **POSIX message queues** (`<mqueue.h>`: `mq_open`, `mq_send`, `mq_timedsend`, `mq_timedreceive`, `mq_close`, `mq_unlink`).
 
 ### Why POSIX message queues
 
-<!-- TODO: justify the choice (advantages, limitations, use cases) in your own words. -->
+- **Message boundaries**: unlike pipes or sockets, POSIX message queues preserve discrete message framing natively up to `QUEUE_MSGSIZE` (`2048` bytes), avoiding manual stream reassembly for control commands.
+- **Timed and signal-safe waits**: `mq_timedreceive` and `mq_timedsend` natively support timeouts (`REPLY_WAIT_SEC = 5`s) and interrupt cleanly on `SIGINT`/`SIGTERM`, preventing deadlocks when a peer hangs or exits unexpectedly.
+- **Independent process discovery**: named queues (`/queue_<pid>`) allow unrelated processes (`./server` and multiple CLI invocations of `./client`) to communicate without sharing a parent process, while mode `0600` restricts access to the current user.
+- **Trade-offs**: queues are unidirectional and bounded by kernel limits (`QUEUE_MAXMSG = 10`, `/proc/sys/fs/mqueue/*`), which requires separate reply and consumer queues as well as explicit `mq_unlink` cleanup.
 
 ### Bidirectional communication
 
@@ -101,7 +138,13 @@ A message queue is one-way, so every request uses two queues:
 
 ### Consumer channel
 
-<!-- TODO: describe the dedicated queue used to deliver messages to a subscribed consumer. -->
+Subscribed consumers receive messages over a dedicated push channel so control requests and streaming deliveries do not interfere:
+
+1. Before sending `SUBSCRIBE`, the client creates `/queue_<client pid>_sub` (`0600`) and includes this path in its subscription request.
+2. The topic's worker thread replays matching messages starting from `start_offset` (either `--offset` or the subscriber's stored offset), then pushes new matching messages as `<offset>:<key_size>:<key><value>` (allowing keys containing `:` and binary `--raw` values containing `'\0'`).
+3. After printing each message, the client sends an asynchronous `ACK:<client_id>:<next_offset>` to the server's main queue so the server updates the subscriber's committed offset.
+4. When the consumer exits on `SIGINT`/`SIGTERM`, it sends `DISCONNECT:<client_id>` so the server removes it from the topic's `PrefixTree` while keeping its offset in the hashmap, and unlinks `/queue_<client pid>_sub`. If the server stops first, it sends `SHUTDOWN` on every active consumer queue so clients exit cleanly with code `0`.
+
 
 ## Team and organization
 
@@ -109,13 +152,14 @@ A message queue is one-way, so every request uses two queues:
 
 The list below comes from the commit history (`git log`). It shows where each person committed the most, not an exclusive ownership: several people touched shared files such as the `Makefile` or `server.cpp`.
 
-- **anacharp**: project setup (first `Makefile`, `commit-msg` hook, `gitinette`, `.gitignore`, first README), the hashmap (chaining implementation, `const` lookup, move of the clients from a `std::vector` to the hashmap), the commands `info` on the client side,. Also the split of `topic` and `utils` into header and source files.
-- **frrenaux**: unit-test setup (googletest, `test` target of the `Makefile`), SIGTERM handling in the server and the client, the move from a blocking `mq_receive` to `mq_timedreceive`, the first declaration of the hashmap files, the `Subscriber` class, and the split of the server into `server.hpp`, `server.cpp` and `main_server.cpp`.
-- **tcolson**: the client-to-server exchange (the `send` function, the reply queue, the dispatcher, error handling), the commands `create`, `list` and `produce` on the client side, the matching handlers on the server side (command parsing, topic creation, duplicate detection, topic listing), and the prefix helper functions in `utils`.
+- **anacharp**: project setup (first `Makefile`, `commit-msg` hook, `gitinette`, `.gitignore`, first README), the hashmap (chaining implementation, `const` lookup, move of the clients from a `std::vector` to the hashmap), the `info` command on the client side, and the split of `topic` and `utils` into header and source files.
+- **frrenaux**: unit-test setup (Google Test, `test` target of the `Makefile`), `SIGTERM` handling in the server and the client, the move from blocking `mq_receive` to `mq_timedreceive`, the first declaration of the hashmap files, the `Subscriber` class, and the split of the server into `server.hpp`, `server.cpp`, and `main_server.cpp`.
+- **tcolson**: the client-to-server exchange (the `Client` class, reply queue, dispatcher, error handling), the `create`, `list`, and `produce` commands on the client side, the matching handlers on the server side (command parsing, topic creation, duplicate detection, topic listing), and the prefix helper functions in `utils`.
 
 ### Workflow
 
-The team works with Git on feature branches named `<type>/<name>` (for example `feat/hashmap`), merged into `main` with merge commits. Commit messages follow the convention described in the [Git](#git) section, checked by the `commit-msg` hook and by `gitinette`.
+The team works with Git on feature branches named `<type>/<name>` (for example `feat/hashmap`), merged into `main` with merge commits (`--no-ff`). Commit messages follow the convention described in the [Git](#git) section, checked by the `commit-msg` hook and by `gitinette`.
+
 
 ## Data Structures
 
@@ -137,7 +181,7 @@ Consumers can subscribe with a key prefix, and the server must quickly find whic
 
 Each letter of a prefix is one step down the tree, and a consumer is stored on the node where its prefix ends. Prefixes that start the same way share the same beginning of path.
 
-```
+```text
 (root) ─ u ─ s ─ e ─ r [c1] ─ . ─ c ─ r ─ e ─ a ─ t ─ e [c2]
        └ a ─ d ─ m ─ i ─ n [c3]
 ```
@@ -155,28 +199,35 @@ The tree stores consumer names (`std::string`) rather than `Subscriber` objects,
 
 Why a trie: the subject asks for an efficient filter. Testing the prefix of every consumer for every message would cost as much as the number of consumers each time, whereas the trie only walks along the key.
 
+
 ## Git
 
 | Type | To use when... | Example | Question |
 | ---- | -------------- | ------- | -------- |
-| `feat`| add a visible feature | `feat(hashmap): add chaining collision resolution` | Does the program do anything new? |
-| `fix` | fix bug | `fix(client): exit with code 2 when topic is missing` | Am I correcting a behavior that was wrong? |
+| `feat` | add a visible feature | `feat(hashmap): add chaining collision resolution` | Does the program do anything new? |
+| `fix` | fix a bug | `fix(client): exit with code 2 when topic is missing` | Am I correcting a behavior that was wrong? |
 | `refactor` | restructure the code without changing its behavior | `refactor(server): extract request dispatch into its own class` | Does the behavior remain the same, but the code is better organized? |
 | `test` | add or modify tests | `test(trie): cover empty prefix and exact match` | Do I only work on tests? |
-| `docs` | modifying the documentation (README, comments) | `docs(readme): describe IPC choice` | Do I only work with documentation? |
-| `style` | change only the formatting (spaces, indentation, order of includes) | `style: fix indentation in topic.cpp` | Does only the formatting change? |
+| `docs` | modify documentation (README, comments) | `docs(readme): describe IPC choice` | Do I only work with documentation? |
+| `style` | change only formatting (spaces, indentation, include order) | `style: fix indentation in topic.cpp` | Does only the formatting change? |
 | `perf` | improve performance | `perf(trie): avoid string copies during lookup` | Does the program run faster or consume less? |
-| `build` | modifying the build system or dependencies | `build: add -pthread to CXXFLAGS` | Is it the Makefile or a dependency? |
-| `ci` | working with continuous integration (GitHub Actions, etc.) | `ci: run make test on push` |
-| `chore` | maintenance task that doesn't fit into any other category | `chore: add .gitignore` | else |
-| `revert` | you undo a previous commit | `revert: remove topic persistence` | Should I undo a commit? |
+| `build` | modify the build system or dependencies | `build: add -pthread to CXXFLAGS` | Is it the Makefile or a dependency? |
+| `ci` | work on continuous integration (GitHub Actions, etc.) | `ci: run make test on push` | Is it CI configuration? |
+| `chore` | maintenance task that doesn't fit into any other category | `chore: add .gitignore` | Otherwise |
+| `revert` | undo a previous commit | `revert: remove topic persistence` | Should I undo a commit? |
 
-A hook in `.githooks/commit-msg` rejects improper messages at the commit stage, using the same rules as gitinette.\
-Each person activates it once on their clone: `​​chmod +x .githooks/commit-msg && git config core.hooksPath .githooks`.\
-Everyone works on feat/... branches, with `python3 gitinette --repo .` executed upon each merge.\
-A branch `feat/hashmap` has commits starting with `feat(hashmap): `.\
-The scope `feat(scope)` is optional but useful; it contains no spaces or capital letters.\
-The resum is a one line resum, not empty, without final point and in the imperative mood ; `add`, not `added`.
+A hook in `.githooks/commit-msg` rejects improper messages at commit time, using the same rules as `gitinette`.
+Each person activates it once on their clone:
+
+```bash
+chmod +x .githooks/commit-msg && git config core.hooksPath .githooks
+```
+
+Everyone works on `<type>/<name>` branches, with `./gitinette` executed before each merge.
+A branch `feat/hashmap` has commits starting with `feat(hashmap): `.
+The scope `feat(scope)` is optional but useful; it contains no spaces or capital letters.
+The summary is a single line, non-empty, without a trailing period, written in the imperative mood (`add`, not `added`).
+
 
 ## Testing
 
@@ -184,7 +235,7 @@ The unit tests use **Google Test** whose sources are included in the repository 
 
 Build and run them with:
 
-```
+```bash
 make test
 ```
 
@@ -200,6 +251,7 @@ The tests follow the categories of the subject:
 - **Large scale**: 5000 distinct prefixes, and 2000 consumers on the same prefix.
 - **Integration**: 300 consumers with pseudo-random prefixes (a small alphabet, so many prefixes overlap), a third of them removed, then 2000 random keys are matched. The result of the tree is compared with a simple filter that tests every prefix one by one.
 
+
 ## Resources
 
 - [What is Apache Kafka (Red Hat)](https://www.redhat.com/fr/topics/integration/what-is-apache-kafka)
@@ -212,4 +264,10 @@ The tests follow the categories of the subject:
 
 ### Use of AI
 
-<!-- TODO: describe how AI was used (for which tasks and which parts of the project). -->
+AI tools were used during development as a learning and productivity aid for:
+
+- Reviewing POSIX message queue edge cases (`mq_timedreceive`, `mq_timedsend`, signal interruption with `EINTR`, and queue cleanup).
+- Discussing thread synchronization boundaries and lock granularity across `Server` and `Topic` workers.
+- Formatting Git commit messages to comply with Conventional Commits and structuring this `README.md`.
+
+All data structures, protocol logic, C++ implementation, and tests were designed, written, and verified by the team.
