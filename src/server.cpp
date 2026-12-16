@@ -110,6 +110,34 @@ void Server::dispatcher(const std::string &cmd)
     {
         Server::handleSubscribe(cmd);
     }
+    else if (hasPrefix(cmd, "ACK:"))
+    {
+        Server::ackOffset(cmd);
+    }
+}
+
+// Format : ACK:<client_id>:<next_offset>   (no reply, the client does not wait)
+void Server::ackOffset(std::string content)
+{
+    // mq messages may carry a trailing '\0', remove it before parsing the number
+    while (!content.empty() && content.back() == '\0')
+        content.pop_back();
+
+    trimPrefix(content, "ACK:");
+
+    std::size_t sep = content.rfind(':');
+    if (sep == std::string::npos)
+        return;
+
+    std::string client_id = content.substr(0, sep);
+    std::int32_t next_offset = 0;
+    if (!parseInt32(content.substr(sep + 1), next_offset) || next_offset < 0)
+        return;
+
+    std::lock_guard<std::mutex> lock(clients_mtx);
+    Subscriber* sub = clients.find(client_id);
+    if (sub != nullptr && sub->isConnected())
+        sub->commitOffset(next_offset);
 }
 
 void Server::reply(const std::string& reply_id, const std::string& msg)
@@ -376,11 +404,6 @@ void Server::handleSubscribe(std::string content) {
             if (sub_mq != (mqd_t)-1) {
                 mq_send(sub_mq, wire.c_str(), wire.size() + 1, 0);
                 mq_close(sub_mq);
-            }
-            std::lock_guard<std::mutex> lock(clients_mtx);
-            Subscriber* sub = clients.find(client_id);
-            if (sub != nullptr) {
-                sub->commitOffset(msg_offset + 1);
             }
         }
     }

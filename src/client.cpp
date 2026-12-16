@@ -210,6 +210,22 @@ static void printRawRecord(std::int32_t offset, const std::string& key, const st
     std::cout.flush();
 }
 
+// Send a message to the server without waiting for any answer (used for ACK)
+static bool sendNoReply(const std::string& server_ipc, const std::string& msg) {
+    mqd_t mq = mq_open(server_ipc.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1)
+        return false;
+
+    struct timespec ts{};
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += 1; // do not block forever if the server queue is full
+
+    // size() and not size() + 1: no trailing '\0', the server parses a number
+    bool ok = (mq_timedsend(mq, msg.c_str(), msg.size(), 0, &ts) != -1);
+    mq_close(mq);
+    return ok;
+}
+
 int subscribe(int argc, char* argv[]) {
     if (argc < 5) {
         std::cerr << "Error: Bad arguments" << std::endl;
@@ -313,6 +329,13 @@ int subscribe(int argc, char* argv[]) {
             printRawRecord(msg_offset, key, val);
         } else {
             std::cout << payload << std::endl;
+        }
+
+        // Acknowledge: the next offset we want is N + 1
+        if (!sendNoReply(server_ipc, "ACK:" + sub_name + ":" + std::to_string(msg_offset + 1))) {
+            std::cerr << "Error: server unreachable" << std::endl;
+            code = 3;
+            break;
         }
     }
 
