@@ -18,9 +18,24 @@
 #include <ctime>
 #include <iostream>
 #include <unistd.h>
+#include <csignal>
 #include <vector>
 
 volatile sig_atomic_t running = 1;
+
+// The server id is "/queue_<server pid>". A server killed with SIGKILL leaves
+// its queue in the system, so the queue name alone cannot tell us it is gone:
+// we also check that the process exists (kill(pid, 0) sends no signal).
+static bool serverAlive(const std::string &server_id)
+{
+    const std::string head = "/queue_";
+    if (server_id.compare(0, head.size(), head) != 0)
+        return true;
+    std::int32_t pid = 0;
+    if (!parseInt32(server_id.substr(head.size()), pid) || pid <= 0)
+        return true;
+    return !(kill(static_cast<pid_t>(pid), 0) == -1 && errno == ESRCH);
+}
 
 Client::Client(const std::string& server_id)
     : server_id(server_id),
@@ -36,9 +51,8 @@ Client::~Client() {
 }
 
 int Client::initReplyQueue() {
-    if (reply_mq != (mqd_t)-1) {
+    if (reply_mq != (mqd_t)-1)
         return 0;
-    }
 
     struct mq_attr attr{};
     attr.mq_maxmsg = QUEUE_MAXMSG;
@@ -120,29 +134,8 @@ int Client::sendRequest(const std::string& payload, std::string& response) {
     return code;
 }
 
-// Ask the server for its topics and look for `topic` in the answer.
-// Returns 0 if it exists, 2 if it does not, or the code of send() (1 or 3).
-// static int checkTopic(const std::string& server_id, const std::string& topic) {
-//     std::string id = server_id;   // send() takes a non-const reference
-//     std::string response;
-//     int code = sendRequest("LIST:" + , response);
-//     if (code != 0)
-//         return code;
-
-//     // response = "topic1,topic2,..." (empty if there is no topic)
-//     std::stringstream ss(response);
-//     std::string name;
-//     while (std::getline(ss, name, ',')) {
-//         if (name == topic)
-//             return 0;
-//     }
-//     return 2;
-// }
-
 // Ask server to create a new topic
 // Create a unique queue so server can answer and give result
-
-
 int Client::create(const std::string& topic_name) {
     std::string response;
     int code = sendRequest("CREATE:" + topic_name, response);
@@ -287,6 +280,10 @@ int Client::produce(const std::string& topic_name, bool raw) {
         {
             if (line.empty())
                 continue;
+            if (line.size() > MAX_KEY_BODY + 1) {
+                std::cerr << "Error: message too long (1024 bytes max for key + body)" << std::endl;
+                return 1;
+            }
             code = sendRequest("PRODUCE:" + topic_name + ":" + line, response);
             if (code != 0)
                 return code;
@@ -333,45 +330,11 @@ int Client::subscribe(const std::string &topic_name,
                       const std::string &sub_name,
                       const std::string &prefix, std::int32_t offset,
                       bool has_offset, bool raw) {
-    // if (argc < 5)
-    // {
-    //     std::cerr << "Error: Bad arguments" << std::endl;
-    //     return 1;
-    // }
-
-    // std::string server_id = argv[1];
-    // std::string topic_name = argv[3];
-    // std::string sub_name   = argv[4];
 
     if (!isValidName(sub_name)) {
         std::cerr << "Error: invalid client name" << std::endl;
         return 1;
     }
-
-    // std::string prefix;
-    // bool has_offset = false;
-    // std::int32_t offset = 0;
-    // bool raw_mode = false;
-
-    // for (int i = 5; i < argc; ++i) {
-    //     std::string arg = argv[i];
-    //     if (arg == "--prefix" && i + 1 < argc) {
-    //         prefix = argv[++i];
-    //     } else if (arg == "--offset" && i + 1 < argc) {
-    //         // The offset must be a whole number >= 0 that fits in 32 bits
-    //         // (std::stol made the client crash on "--offset abc")
-    //         if (!parseInt32(argv[++i], offset) || offset < 0) {
-    //             std::cerr << "Error: --offset must be a positive number" << std::endl;
-    //             return 1;
-    //         }
-    //         has_offset = true;
-    //     } else if (arg == "--raw") {
-    //         raw_mode = true;
-    //     } else {
-    //         std::cerr << "Error: Unknown or incomplete option: " << arg << std::endl;
-    //         return 1;
-    //     }
-    // }
 
     struct mq_attr attr{};
     attr.mq_maxmsg = QUEUE_MAXMSG;
@@ -413,6 +376,11 @@ int Client::subscribe(const std::string &topic_name,
         ssize_t n = mq_timedreceive(sub_mq, buf.data(), attr.mq_msgsize, nullptr, &ts);
         if (n == -1) {
             if (errno == EINTR || errno == ETIMEDOUT) {
+                if (!serverAlive(server_id)) {
+                    std::cerr << "Error: server disconnected" << std::endl;
+                    code = 3;
+                    break;
+                }
                 continue;
             }
             perror("mq_timedreceive consumer");
@@ -420,23 +388,36 @@ int Client::subscribe(const std::string &topic_name,
             break;
         }
 
-        std::string incoming(buf.data());
-        std::size_t colon = incoming.find(':');
-        if (colon == std::string::npos) {
+        // Use the size returned by mq_timedreceive: --raw values may hold '\0'
+        std::string incoming(buf.data(), static_cast<std::size_t>(n));
+        if (!incoming.empty() && incoming.back() == '\0')
+            incoming.pop_back();
+
+        // The server is stopping: leave cleanly (exit code 0, subject VI.8)
+        if (incoming == SHUTDOWN_SENTINEL)
+            break;
+
+        // <offset>:<key size>:<key><value>   (bad frames are ignored, never fatal)
+        std::size_t c1 = incoming.find(':');
+        std::size_t c2 = (c1 == std::string::npos) ? c1 : incoming.find(':', c1 + 1);
+        std::int32_t msg_offset = 0;
+        std::int32_t key_size = 0;
+
+        // static_cast<std::int32_t>(std::stol(incoming.substr(0, colon)));
+        // std::string payload = incoming.substr(colon + 1);
+        if (c2 == std::string::npos ||
+            !parseInt32(incoming.substr(0, c1), msg_offset) ||
+            !parseInt32(incoming.substr(c1 + 1, c2 - c1 - 1), key_size) ||
+            key_size < 0 ||
+            incoming.size() < c2 + 1 + static_cast<std::size_t>(key_size))
             continue;
-        }
+        std::string key = incoming.substr(c2 + 1, key_size);
+        std::string val = incoming.substr(c2 + 1 + key_size);
 
-        std::int32_t msg_offset = static_cast<std::int32_t>(std::stol(incoming.substr(0, colon)));
-        std::string payload = incoming.substr(colon + 1);
-
-        if (raw) {
-            std::size_t kv_sep = payload.find(':');
-            std::string key = (kv_sep != std::string::npos) ? payload.substr(0, kv_sep) : payload;
-            std::string val = (kv_sep != std::string::npos) ? payload.substr(kv_sep + 1) : "";
+        if (raw)
             printRawRecord(msg_offset, key, val);
-        } else {
-            std::cout << payload << std::endl;
-        }
+        else
+            std::cout << key << ":" << val << std::endl;
 
         // Acknowledge: the next offset we want is N + 1
         if (!sendNoReply(this->server_id, "ACK:" + sub_name + ":" + std::to_string(msg_offset + 1))) {
@@ -453,69 +434,3 @@ int Client::subscribe(const std::string &topic_name,
     mq_unlink(sub_ipc.c_str());
     return (code == 3) ? 3 : 0;
 }
-
-// int dispatcher(int argc, char *argv[]) {
-//     std::string servid = argv[1];
-//     std::string cmd = std::string(argv[2]);
-
-//     if (cmd == "create") {
-//         if (argc < 4) {
-//             std::cout << "Error: Bad arguments" << std::endl;
-//             std::cout << "Input example: ./client <ipc_identifier> create <topic_name>" << std::endl;
-//             return 2;
-//         }
-//        return create(servid, argv[3]);
-//     } else if (cmd == "list") {
-//         return list(servid);
-//     } else if (cmd == "produce") {
-//         if (argc < 4) {
-//             std::cout << "Error: Bad arguments" << std::endl;
-//             std::cout << "Input example: ./client <ipc_identifier> produce <topic_name> [--raw] <message>" << std::endl;
-//             return 2;
-//         }
-//         return produce(argc, argv);
-//     } else if (cmd == "info") {
-//         if (argc < 4) {
-//             std::cerr << "Error: Bad arguments" << std::endl;
-//             std::cerr << "Input example: ./client <ipc_identifier> info <subscriber_name>" << std::endl;
-//             return 1;
-//         }
-//         if (!isValidName(argv[3])) {
-//             std::cerr << "Error: invalid client name" << std::endl;
-//             return 1;
-//         }
-//         return info(servid, argv[3]);
-//     } else if (cmd == "subscribe") {
-//         if (argc < 5) {
-//             std::cerr << "Error: Bad arguments" << std::endl;
-//             std::cerr << "Input example: ./client <ipc_identifier> subscribe <topic_name> <subscriber_name> [--prefix <prefix>] [--offset <offset>] [--raw]" << std::endl;
-//             return 1;
-//         }
-//         return subscribe(argc, argv);
-//     while (std::getline(std::cin, line)) {
-//         if (line.empty())
-//     while (running && std::getline(std::cin, line)) {
-//         if (line.empty())
-//             continue;
-//         code = sendRequest("PRODUCE:" + topic_name + ":" + line, response);
-//         if (code != 0)
-//             return code;
-//         if (hasPrefix(response, "Error:")) {
-//             std::cerr << response << std::endl;
-//             return 2;
-//         }
-//     }
-
-//     return 0;
-// }
-
-// int Client::subscribe(const std::string&    topic_name,
-//                       const std::string&    sub_name,
-//                       const std::string&    prefix,
-//                       std::int32_t          offset,
-//                       bool                  has_offset,
-//                       bool                  raw) {
-//     (void)raw;
-
-
-// }

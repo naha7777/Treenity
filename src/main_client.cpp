@@ -42,13 +42,9 @@ static int parseSubscribe(Client &client, int argc, char *argv[])
     {
         std::string opt = argv[i];
         if (opt == "--raw")
-        {
             raw = true;
-        }
         else if (opt == "--prefix" && i + 1 < argc)
-        {
             prefix = argv[++i];
-        }
         else if (opt == "--offset" && i + 1 < argc)
         {
             char *end = nullptr;
@@ -59,9 +55,7 @@ static int parseSubscribe(Client &client, int argc, char *argv[])
             has_offset = true;
         }
         else
-        {
             return usage("unknown or incomplete option: " + opt);
-        }
     }
     return client.subscribe(topic, name, prefix, offset, has_offset, raw);
 }
