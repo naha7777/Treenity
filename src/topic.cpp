@@ -80,9 +80,12 @@ void Topic::deliverToMatchingConsumers(std::int32_t msg_offset, const std::strin
 
         const std::string& ipc = sub->getIpcPath();
         if (!ipc.empty()) {
+            // Same wire format as the backlog of handleSubscribe: "<offset>:<key>:<body>"
+            // (the client reads the offset before the first ':')
+            std::string wire = std::to_string(msg_offset) + ":" + msg;
             mqd_t sub_mq = mq_open(ipc.c_str(), O_WRONLY);
             if (sub_mq != (mqd_t)-1) {
-                mq_send(sub_mq, msg.c_str(), msg.size() + 1, 0);
+                mq_send(sub_mq, wire.c_str(), wire.size() + 1, 0);
                 mq_close(sub_mq);
             }
         }
