@@ -135,7 +135,7 @@ int produce(int argc, char* argv[]) {
     std::string line;
     int code = 0;
     int32_t ks;
-    
+
     // raw msg
     if (argc == 5 && std::string(argv[4]) == "--raw") {
 
@@ -148,7 +148,7 @@ int produce(int argc, char* argv[]) {
                 std::cerr << "Error: Message is truncated" << std::endl;
                 return 1;
             }
-        
+
             int32_t vs;
             if (!std::cin.read(reinterpret_cast<char*>(&vs), sizeof(vs))) {
                 std::cerr << "Error: Message is truncated" << std::endl;
@@ -187,7 +187,7 @@ int produce(int argc, char* argv[]) {
             if (line.empty()) continue;
             code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + line, response);
             // std::cout << line << std::endl;
-            
+
             // Error Management
             if (hasPrefix(response, "Error:")) {
                 std::cerr << response << std::endl;
@@ -235,8 +235,13 @@ int subscribe(int argc, char* argv[]) {
         if (arg == "--prefix" && i + 1 < argc) {
             prefix = argv[++i];
         } else if (arg == "--offset" && i + 1 < argc) {
+            // The offset must be a whole number >= 0 that fits in 32 bits
+            // (std::stol made the client crash on "--offset abc")
+            if (!parseInt32(argv[++i], offset) || offset < 0) {
+                std::cerr << "Error: --offset must be a positive number" << std::endl;
+                return 1;
+            }
             has_offset = true;
-            offset = static_cast<std::int32_t>(std::stol(argv[++i]));
         } else if (arg == "--raw") {
             raw_mode = true;
         } else {
@@ -355,6 +360,7 @@ int dispatcher(int argc, char *argv[]) {
         }
         return subscribe(argc, argv);
     }
+
     return 0;
 }
 

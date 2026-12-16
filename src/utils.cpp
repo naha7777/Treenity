@@ -6,6 +6,9 @@
 
 #include "utils.hpp"
 #include <iostream>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 
 /*
     /===========================================\
@@ -38,5 +41,25 @@ bool isValidName(const std::string &name) {
         if (!ok)
             return false;
     }
+    return true;
+}
+
+bool parseInt32(const std::string &str, std::int32_t &out) {
+    if (str.empty())
+        return false;
+    // std::stol accepts spaces, '+' and stops at the first bad character ("12abc" -> 12).
+    // We check ourselves: an optional '-' followed by digits only.
+    std::size_t i = (str[0] == '-') ? 1 : 0;
+    if (i == str.size())
+        return false; // only a "-"
+    for (; i < str.size(); i++) {
+        if (str[i] < '0' || str[i] > '9')
+            return false;
+    }
+    errno = 0;
+    long value = std::strtol(str.c_str(), nullptr, 10);
+    if (errno == ERANGE || value < INT32_MIN || value > INT32_MAX)
+        return false; // too big for 32 bits
+    out = static_cast<std::int32_t>(value);
     return true;
 }

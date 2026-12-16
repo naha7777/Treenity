@@ -309,7 +309,12 @@ void Server::handleSubscribe(std::string content) {
 
     std::size_t p5 = rest.rfind(':');
     if (p5 == std::string::npos) return;
-
+    // std::stol would throw on a bad number and kill the whole server: we check it
+    std::int32_t custom_offset = 0;
+    if (!parseInt32(rest.substr(p5 + 1), custom_offset) || custom_offset < 0) {
+        reply(reply_id, "Error: Invalid offset");
+        return;
+    }
     rest = rest.substr(0, p5);
 
     std::size_t p4 = rest.rfind(':');
