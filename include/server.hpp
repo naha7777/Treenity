@@ -30,6 +30,7 @@ class Server
     void    createTopic(std::string content);
     void    listTopic(std::string   content);
     void    infoClient(std::string  content);
+    void    produceCheck(std::string content);
     void    produceMsg(std::string content);
     void    produceRawMsg(std::string content);
     void    handleSubscribe(std::string content);

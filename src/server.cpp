@@ -98,6 +98,10 @@ void Server::dispatcher(const std::string &cmd)
     {
         Server::infoClient(cmd);
     }
+    else if (hasPrefix(cmd, "PRODUCE_CHECK:"))
+    {
+        Server::produceCheck(cmd);
+    }
     else if (hasPrefix(cmd, "PRODUCE:"))
     {
         Server::produceMsg(cmd);
@@ -238,6 +242,27 @@ void Server::listTopic(std::string content) {
     }
 
     reply(reply_id, msg);
+}
+
+// Format : PRODUCE_CHECK:<topic>:<reply queue>
+// Sent by a producer BEFORE it reads its input: the server is the one that knows
+// the topics, so it decides. This way a topic that does not exist is detected
+// even if the producer has nothing to send.
+void Server::produceCheck(std::string content)
+{
+    trimPrefix(content, "PRODUCE_CHECK:");
+
+    std::size_t sep = content.rfind(':');
+    if (sep == std::string::npos)
+        return; // nobody to answer to
+
+    std::string reply_id = content.substr(sep + 1);
+    std::string topic_name = content.substr(0, sep);
+
+    if (getTopic(topic_name) == nullptr)
+        reply(reply_id, "Error: Topic does not exist");
+    else
+        reply(reply_id, "OK");
 }
 
 void Server::produceMsg(std::string content) {

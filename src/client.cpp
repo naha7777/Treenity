@@ -189,13 +189,18 @@ int Client::produce(const std::string& topic_name, bool raw) {
     std::string line;
     int code = 0;
 
-    // Check the topic BEFORE reading stdin, so an empty input is also detected
-    // int check = checkTopic(id, argv[3]);
-    // if (check != 0) {
-    //     if (check == 2)
-    //         std::cerr << "Error: Topic does not exist" << std::endl;
-    //     return check;
-    // }
+    // Check the topic BEFORE reading stdin, so an empty input is also detected.
+    // The server is the one that knows the topics: we only ask it.
+    {
+        std::string answer;
+        int check = sendRequest("PRODUCE_CHECK:" + topic_name, answer);
+        if (check != 0)
+            return check;
+        if (answer != "OK") {
+            std::cerr << answer << std::endl;
+            return 2;
+        }
+    }
 
     // raw msg
     if (raw) {
@@ -263,6 +268,11 @@ int Client::produce(const std::string& topic_name, bool raw) {
             line.append(key);
             line.append(reinterpret_cast<const char *>(&vs), sizeof(vs));
             line.append(value);
+
+            // The message was built but never sent: send it to the server
+            code = sendRequest("PRODUCE_RAW:" + topic_name + ":" + line, response);
+            if (code != 0)
+                return code;
 
             // Error management
             if (hasPrefix(response, "Error:")) {
