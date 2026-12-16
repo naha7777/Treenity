@@ -4,10 +4,12 @@
 #include <mqueue.h>
 #include <stdexcept>
 #include <cstring>
+#include <ctime>
 
-Topic::Topic(std::string name, Hashmap* clients)
+Topic::Topic(std::string name, Hashmap* clients, std::mutex* cmtx)
     :   name(std::move(name)),
         clients_map(clients),
+        clients_mtx(cmtx),
         worker(&Topic::processLoop, this) {}
 
 Topic::~Topic() {
@@ -18,44 +20,75 @@ Topic::~Topic() {
     }
 }
 
+void Topic::sendWire(const std::string& ipc, const std::string& wire) {
+    if (ipc.empty()) return;
+    mqd_t mq = mq_open(ipc.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1) return;
+
+    struct timespec ts{};
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += 1;   // a dead consumer must not freeze the topic forever
+    mq_timedsend(mq, wire.c_str(), wire.size() + 1, 0, &ts);
+    mq_close(mq);
+}
+
 void Topic::enqueueMessage(std::string msg) {
+    push([this, m = std::move(msg)]() {
+        std::int32_t off;
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            off = static_cast<std::int32_t>(content.size());
+            content.push_back(m);
+        }
+        deliverToMatchingConsumers(off, m);
+    });
+}
+
+void Topic::enqueueSubscribe(const std::string& prefix, const std::string& client_id,
+                             std::int32_t start_offset, const std::string& ipc) {
+    push([this, prefix, client_id, start_offset, ipc]() {
+        // Same thread as the live delivery: nothing can be appended between
+        // these two steps, so no duplicate and no gap.
+        subscribe(prefix, client_id);
+        auto backlog = messagesFrom(start_offset);
+
+        for (const auto& [off, msg] : backlog) {
+            std::size_t sep = msg.find(':');
+            std::string key = (sep != std::string::npos) ? msg.substr(0, sep) : msg;
+            if (prefix.empty() || key.rfind(prefix, 0) == 0)
+                sendWire(ipc, std::to_string(off) + ":" + msg);
+        }
+    });
+}
+
+void Topic::push(std::function<void()> task) {
     {
         std::lock_guard<std::mutex> lock(mtx);
-        pending_msgs.push(std::move(msg));
+        tasks.push(std::move(task));
     }
     cv.notify_one();
 }
 
 void Topic::processLoop() {
     while (true) {
-        std::string msg;
-        std::int32_t msg_offset = 0;
-
+        std::function<void()> task;
         {
             std::unique_lock<std::mutex> lock(mtx);
             cv.wait(lock, [this]() {
-                return stop_requested.load() || !pending_msgs.empty();
+                return stop_requested.load() || !tasks.empty();
             });
-
-            if (stop_requested.load() && pending_msgs.empty()) {
+            if (stop_requested.load() && tasks.empty())
                 break;
-            }
-
-            msg = std::move(pending_msgs.front());
-            pending_msgs.pop();
-
-            msg_offset = static_cast<std::int32_t>(content.size());
-            content.push_back(msg);
+            task = std::move(tasks.front());
+            tasks.pop();
         }
-
-        deliverToMatchingConsumers(msg_offset, msg);
+        task();   // executed without holding mtx
     }
 }
 
 void Topic::deliverToMatchingConsumers(std::int32_t msg_offset, const std::string& msg) {
-    if (clients_map == nullptr) {
+    if (clients_map == nullptr || clients_mtx == nullptr)
         return;
-    }
 
     std::size_t sep = msg.find(':');
     std::string key = (sep != std::string::npos) ? msg.substr(0, sep) : msg;
@@ -66,29 +99,20 @@ void Topic::deliverToMatchingConsumers(std::int32_t msg_offset, const std::strin
         matched_ids = consumers.match(key);
     }
 
-    for (const std::string& sub_id : matched_ids) {
-        Subscriber* sub = clients_map->find(sub_id);
-        if (sub == nullptr || !sub->isConnected()) {
-            continue;
-        }
-        if (sub->getTopicName() != name) {
-            continue;
-        }
-        if (msg_offset < sub->getOffset()) {
-            continue;
-        }
+    const std::string wire = std::to_string(msg_offset) + ":" + msg;
 
-        const std::string& ipc = sub->getIpcPath();
-        if (!ipc.empty()) {
-            // Same wire format as the backlog of handleSubscribe: "<offset>:<key>:<body>"
-            // (the client reads the offset before the first ':')
-            std::string wire = std::to_string(msg_offset) + ":" + msg;
-            mqd_t sub_mq = mq_open(ipc.c_str(), O_WRONLY);
-            if (sub_mq != (mqd_t)-1) {
-                mq_send(sub_mq, wire.c_str(), wire.size() + 1, 0);
-                mq_close(sub_mq);
-            }
+    for (const std::string& sub_id : matched_ids) {
+        std::string ipc;
+        {
+            std::lock_guard<std::mutex> lock(*clients_mtx);
+            Subscriber* sub = clients_map->find(sub_id);
+            if (sub == nullptr || !sub->isConnected()
+                || sub->getTopicName() != name
+                || msg_offset < sub->getOffset())
+                continue;
+            ipc = sub->getIpcPath();  // copy, then release the lock
         }
+        sendWire(ipc, wire);  // no mutex held here
     }
 }
 

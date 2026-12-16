@@ -161,11 +161,13 @@ void Server::infoClient(std::string content)
     std::string reply_id = content.substr(sep + 1);
     std::string name = content.substr(0, sep);
 
-    const Subscriber* sub = clients.find(name);
-    if (sub == nullptr)
-        reply(reply_id, "Error: CLIENT_NOT_FOUND");
-    else
-        reply(reply_id, sub->toJson());
+    std::string answer;
+    {
+        std::lock_guard<std::mutex> lock(clients_mtx);
+        const Subscriber* sub = clients.find(name);
+        answer = (sub == nullptr) ? "Error: CLIENT_NOT_FOUND" : sub->toJson();
+    }
+    reply(reply_id, answer);
 }
 
 void Server::createTopic(std::string content)
@@ -261,9 +263,13 @@ void Server::produceMsg(std::string content) {
     }
 
     // Reponse
-    mqd_t mq = mq_open(id.c_str(), O_WRONLY, 0666, nullptr);
-    mq_send(mq, msg.c_str(), strlen(msg.c_str()) + 1, 0);
-
+    mqd_t mq = mq_open(id.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1) {
+        perror("mq_open reply");
+        return;
+    }
+    if (mq_send(mq, msg.c_str(), msg.size() + 1, 0) == -1)
+        perror("mq_send reply");
     mq_close(mq);
 }
 
@@ -368,6 +374,8 @@ void Server::handleSubscribe(std::string content) {
     }
 
     std::int32_t start_offset = has_custom_offset ? custom_offset : 0;
+    std::string old_topic_name;
+    std::string old_prefix;
 
     {
         std::lock_guard<std::mutex> lock(clients_mtx);
@@ -377,6 +385,9 @@ void Server::handleSubscribe(std::string content) {
                 reply(reply_id, "Error: Duplicate client name");
                 return;
             }
+            // remember the old registration, reconnect() overwrites it
+            old_topic_name = existing->getTopicName();
+            old_prefix     = existing->getPrefix();
             existing->reconnect(topic_name, consumer_ipc, prefix, has_custom_offset, custom_offset);
             start_offset = existing->getOffset();
         } else {
@@ -388,25 +399,15 @@ void Server::handleSubscribe(std::string content) {
         }
     }
 
-    topic->subscribe(prefix, client_id);
-    reply(reply_id, "OK");
-
-    // Envoi des messages déjà présents à partir de start_offset + mise à jour de l'offset (N + 1)
-    auto backlog = topic->messagesFrom(start_offset);
-    for (const auto& [msg_offset, msg] : backlog) {
-
-        std::size_t sep = msg.find(':');
-        std::string key = (sep != std::string::npos) ? msg.substr(0, sep) : msg;
-
-        if (prefix.empty() || key.rfind(prefix, 0) == 0) {
-            std::string wire = std::to_string(msg_offset) + ":" + msg;
-            mqd_t sub_mq = mq_open(consumer_ipc.c_str(), O_WRONLY);
-            if (sub_mq != (mqd_t)-1) {
-                mq_send(sub_mq, wire.c_str(), wire.size() + 1, 0);
-                mq_close(sub_mq);
-            }
-        }
+    // clients_mtx is released: never hold it while locking a topic
+    if (!old_topic_name.empty()) {
+        Topic* old_topic = getTopic(old_topic_name);
+        if (old_topic != nullptr)
+            old_topic->unsubscribe(old_prefix, client_id);
     }
+
+    reply(reply_id, "OK");
+    topic->enqueueSubscribe(prefix, client_id, start_offset, consumer_ipc);
 }
 
 Topic* Server::getTopic(const std::string& name) {
@@ -426,5 +427,5 @@ std::vector<std::unique_ptr<Topic>>* Server::getTopics() {
 
 void Server::addTopic(const std::string& name) {
     std::lock_guard<std::mutex> lock(topics_mtx);
-    topics.push_back(std::make_unique<Topic>(name, &clients));
+    topics.push_back(std::make_unique<Topic>(name, &clients, &clients_mtx));
 }
