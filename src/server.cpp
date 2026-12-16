@@ -1,3 +1,9 @@
+#include "topic.hpp"
+#include "subscriber.hpp"
+#include "utils.hpp"
+#include "server.hpp"
+#include "protocol.hpp"
+
 #include <iostream>
 #include <mqueue.h>
 #include <csignal>
@@ -5,11 +11,6 @@
 #include <cerrno>
 #include <vector>
 #include <string>
-#include "utils.hpp"
-#include "topic.hpp"
-#include "subscriber.hpp"
-#include "utils.hpp"
-#include "server.hpp"
 #include <cstring>
 #include <ctime>
 #include <cctype>
@@ -41,14 +42,15 @@ Server::~Server() {
 // Init and listen the POSIX queue
 void Server::receiver(){
     struct mq_attr attr{};
-    attr.mq_maxmsg = 10;
-    attr.mq_msgsize = 2048; // Assez large pour 1024 octets de donnees + l'entete
+    attr.mq_maxmsg = QUEUE_MAXMSG;
+    attr.mq_msgsize = QUEUE_MSGSIZE; // Assez large pour 1024 octets de donnees + l'entete
 
     // Permission is 0600 so only user can read and write as it is a private
     // server
     mqd_t mq = mq_open(queue_name.c_str(), O_RDONLY | O_CREAT | O_EXCL, 0600, &attr);
     if (mq == (mqd_t)-1) {
         perror("mq_open");
+        failed = true;
         return;
     }
     mq_getattr(mq, &attr);
@@ -86,46 +88,90 @@ void Server::receiver(){
     main_mq = (mqd_t)-1;
 }
 
+std::size_t Server::connectedCount() {
+    std::size_t n = 0;
+    std::lock_guard<std::mutex> lock(clients_mtx);
+    clients.forEach([&n](const Subscriber& s) { if (s.isConnected()) n++; });
+    return n;
+}
+
+// Subject VI.8: on SIGINT/SIGTERM, tell every consumer to leave (a plain
+// close() would not wake up a consumer blocked on its queue), then wait for
+// their ACK/DISCONNECT. After SHUTDOWN_WAIT_SEC seconds we stop waiting.
+void Server::shutdownConsumers(mqd_t mq, char *buffer, std::size_t size)
+{
+    std::vector<std::string> ipcs;
+    {
+        std::lock_guard<std::mutex> lock(clients_mtx);
+        clients.forEach([&ipcs](const Subscriber &s) {
+                if (s.isConnected())
+                    ipcs.push_back(s.getIpcPath());
+            });
+    }
+    for (const std::string &ipc : ipcs)
+    {
+        mqd_t q = mq_open(ipc.c_str(), O_WRONLY);
+        if (q == (mqd_t)-1)
+            continue;
+        struct timespec ts{};
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += 1;
+        mq_timedsend(q, SHUTDOWN_SENTINEL, std::strlen(SHUTDOWN_SENTINEL) + 1,
+                     0, &ts);
+        mq_close(q);
+    }
+
+    struct timespec limit{};
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += SHUTDOWN_WAIT_SEC;
+
+    while (connectedCount() > 0)
+    {
+        struct timespec now{};
+        clock_gettime(CLOCK_REALTIME, &now);
+        if (now.tv_sec > limit.tv_sec ||
+            (now.tv_sec == limit.tv_sec && now.tv_nsec >= limit.tv_nsec))
+            break;
+        struct timespec wait = now;
+        wait.tv_nsec += 100 * 1000 * 1000; // 100 ms
+        if (wait.tv_nsec >= 1000000000L)
+        {
+            wait.tv_sec++;
+            wait.tv_nsec -= 1000000000L;
+        }
+
+        ssize_t n = mq_timedreceive(mq, buffer, size, nullptr, &wait);
+        if (n <= 0)
+            continue;
+        std::string cmd(buffer, n);
+        // only the end of the conversation: no new work during the shutdown
+        if (hasPrefix(cmd, "ACK:") || hasPrefix(cmd, "DISCONNECT:"))
+            dispatcher(cmd);
+    }
+}
+
 // // Answer to the client call with the proper function
 void Server::dispatcher(const std::string &cmd)
 {
     // There is no easy switch case for string, so let's else if
     if (hasPrefix(cmd, "CREATE:"))
-    {
         Server::createTopic(cmd);
-    }
     else if (hasPrefix(cmd, "LIST"))
-    {
         Server::listTopic(cmd);
-    }
     else if (hasPrefix(cmd, "INFO:"))
-    {
         Server::infoClient(cmd);
-    }
     else if (hasPrefix(cmd, "PRODUCE_CHECK:"))
-    {
         Server::produceCheck(cmd);
-    }
     else if (hasPrefix(cmd, "PRODUCE:"))
-    {
         Server::produceMsg(cmd);
-    }
     else if (hasPrefix(cmd, "PRODUCE_RAW:"))
-    {
         Server::produceRawMsg(cmd);
-    }
     else if (hasPrefix(cmd, "SUBSCRIBE:"))
-    {
         Server::handleSubscribe(cmd);
-    }
     else if (hasPrefix(cmd, "ACK:"))
-    {
         Server::ackOffset(cmd);
-    }
     else if (hasPrefix(cmd, "DISCONNECT:"))
-    {
         Server::disconnectClient(cmd);
-    }
 }
 
 // Format : ACK:<client_id>:<next_offset>   (no reply, the client does not wait)
@@ -206,20 +252,15 @@ void Server::createTopic(std::string content)
 
     std::size_t sep = content.rfind(':');
     if (sep == std::string::npos)
-    {
         return;
-    }
 
     std::string reply_id = content.substr(sep + 1);
     std::string name = content.substr(0, sep);
 
     std::string msg;
     if (getTopic(name) != nullptr)
-    {
         msg = "Error: TOPIC_EXISTS";
-    }
-    else
-    {
+    else {
         addTopic(name);
         msg = "OK";
     }
@@ -229,18 +270,16 @@ void Server::createTopic(std::string content)
 
 void Server::listTopic(std::string content) {
     std::size_t sep = content.rfind(':');
-    if (sep == std::string::npos) {
+    if (sep == std::string::npos)
         return;
-    }
     std::string reply_id = content.substr(sep + 1);
 
     std::string msg;
     {
         std::lock_guard<std::mutex> lock(topics_mtx);
         for (std::size_t i = 0; i < topics.size(); ++i) {
-            if (i > 0) {
+            if (i > 0)
                 msg += ",";
-            }
             msg += topics[i]->getName();
         }
     }
@@ -294,13 +333,14 @@ void Server::produceMsg(std::string content) {
 
     // Generate message
     std::string msg = "";
-    if (topic == nullptr) {
+    if (topic == nullptr)
         msg += "Error: Topic does not exist";
-    } else if (payload.find(":") == std::string::npos) {
+    else if (payload.find(":") == std::string::npos)
         msg += "Error: Message must be sent with key:body format";
-    } else {
+    else {
         // The topic thread stores the message, gives it its offset and delivers it
-        topic->enqueueMessage(payload);
+        std::size_t cut = payload.find(':');
+        topic->enqueueMessage(payload.substr(0, cut), payload.substr(cut + 1));
         msg += "OK";
     }
 
@@ -334,25 +374,27 @@ void Server::produceRawMsg(std::string content) {
 
     // Generate Msg
     std::string msg = "";
-    if (topic == nullptr) {
+    if (topic == nullptr)
         msg += "Error: Topic does not exist";
-    } else if (payload.size() < 4) {
+    else if (payload.size() < 4)
         msg = "Error: Message is truncated";
-    } else {
+    else {
         int32_t ks, vs;
         memcpy(&ks, payload.data(), 4);
 
-        if (ks < 0 || payload.size() < 4u + ks + 4) {
+        if (ks < 0 || payload.size() < 4u + ks + 4)
             msg = "Error: Invalid key size";
-        } else {
+        else {
             std::string key(payload.data() + 4, ks);
             memcpy(&vs, payload.data() + 4 + ks, 4);
 
-            if (vs < 0 || payload.size() < 4u + ks + 4 + vs) {
+            if (vs < 0 || payload.size() < 4u + ks + 4 + vs)
                 msg = "Error: Invalid body size";
-            } else {
+            else if (static_cast<std::size_t>(ks) + vs > MAX_KEY_BODY)
+                msg = "Error: Message too long (1024 bytes max for key + body)";
+            else {
                 std::string value(payload.data() + 8 + ks, vs);
-                topic->enqueueMessage(key + ":" + value);
+                topic->enqueueMessage(key, value);
                 msg = "OK";
             }
         }
@@ -399,17 +441,20 @@ void Server::handleSubscribe(std::string content) {
 
     // Format : <topic>:<client_id>:<prefix>:<has_offset>:<offset>:<consumer_ipc>:<reply_mq>
     std::size_t p7 = content.rfind(':');
-    if (p7 == std::string::npos) return;
+    if (p7 == std::string::npos)
+        return;
     std::string reply_id = content.substr(p7 + 1);
     std::string rest = content.substr(0, p7);
 
     std::size_t p6 = rest.rfind(':');
-    if (p6 == std::string::npos) return;
+    if (p6 == std::string::npos)
+        return;
     std::string consumer_ipc = rest.substr(p6 + 1);
     rest = rest.substr(0, p6);
 
     std::size_t p5 = rest.rfind(':');
-    if (p5 == std::string::npos) return;
+    if (p5 == std::string::npos)
+        return;
     // std::stol would throw on a bad number and kill the whole server: we check it
     std::int32_t custom_offset = 0;
     if (!parseInt32(rest.substr(p5 + 1), custom_offset) || custom_offset < 0) {
@@ -419,7 +464,8 @@ void Server::handleSubscribe(std::string content) {
     rest = rest.substr(0, p5);
 
     std::size_t p4 = rest.rfind(':');
-    if (p4 == std::string::npos) return;
+    if (p4 == std::string::npos)
+        return;
     bool has_custom_offset = (rest.substr(p4 + 1) == "1");
     rest = rest.substr(0, p4);
 
@@ -487,9 +533,8 @@ void Server::handleSubscribe(std::string content) {
 Topic* Server::getTopic(const std::string& name) {
     std::lock_guard<std::mutex> lock(topics_mtx);
     for (std::unique_ptr<Topic>& t : topics) {
-        if (t->getName() == name) {
+        if (t->getName() == name)
             return t.get();
-        }
     }
     return nullptr;
 }

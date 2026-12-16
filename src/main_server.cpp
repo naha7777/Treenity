@@ -18,4 +18,5 @@ int main()
     Server serv;
 
     serv.receiver();
+    return serv.hasFailed() ? 1 : 0;
 }
