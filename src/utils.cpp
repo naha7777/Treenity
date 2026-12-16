@@ -6,6 +6,11 @@
 
 #include "utils.hpp"
 #include <iostream>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <mqueue.h>
+#include <fcntl.h>
 
 /*
     /===========================================\
@@ -39,4 +44,34 @@ bool isValidName(const std::string &name) {
             return false;
     }
     return true;
+}
+
+bool parseInt32(const std::string &str, std::int32_t &out) {
+    if (str.empty())
+        return false;
+    // std::stol accepts spaces, '+' and stops at the first bad character ("12abc" -> 12).
+    // We check ourselves: an optional '-' followed by digits only.
+    std::size_t i = (str[0] == '-') ? 1 : 0;
+    if (i == str.size())
+        return false; // only a "-"
+    for (; i < str.size(); i++) {
+        if (str[i] < '0' || str[i] > '9')
+            return false;
+    }
+    errno = 0;
+    long value = std::strtol(str.c_str(), nullptr, 10);
+    if (errno == ERANGE || value < INT32_MIN || value > INT32_MAX)
+        return false; // too big for 32 bits
+    out = static_cast<std::int32_t>(value);
+    return true;
+}
+
+// Send `msg` (with its '\0') on the client's private reply queue.
+// Silent if the client already left.
+void reply(const std::string& reply_id, const std::string& msg) {
+    mqd_t mq = mq_open(reply_id.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1)
+        return;
+    mq_send(mq, msg.c_str(), msg.size() + 1, 0);
+    mq_close(mq);
 }

@@ -85,6 +85,25 @@ int send(std::string& id, std::string msg, std::string& response) {
     return code;
 }
 
+// Ask the server for its topics and look for `topic` in the answer.
+// Returns 0 if it exists, 2 if it does not, or the code of send() (1 or 3).
+static int checkTopic(const std::string& server_ipc, const std::string& topic) {
+    std::string id = server_ipc;   // send() takes a non-const reference
+    std::string response;
+    int code = send(id, "LIST", response);
+    if (code != 0)
+        return code;
+
+    // response = "topic1,topic2,..." (empty if there is no topic)
+    std::stringstream ss(response);
+    std::string name;
+    while (std::getline(ss, name, ',')) {
+        if (name == topic)
+            return 0;
+    }
+    return 2;
+}
+
 // Ask server to create a new topic
 // Create a unique queue so server can answer and give result
 int create(std::string id, const std::string& name) {
@@ -135,7 +154,15 @@ int produce(int argc, char* argv[]) {
     std::string line;
     int code = 0;
     int32_t ks;
-    
+
+    // Check the topic BEFORE reading stdin, so an empty input is also detected
+    int check = checkTopic(id, argv[3]);
+    if (check != 0) {
+        if (check == 2)
+            std::cerr << "Error: Topic does not exist" << std::endl;
+        return check;
+    }
+
     // raw msg
     if (argc == 5 && std::string(argv[4]) == "--raw") {
 
@@ -148,7 +175,7 @@ int produce(int argc, char* argv[]) {
                 std::cerr << "Error: Message is truncated" << std::endl;
                 return 1;
             }
-        
+
             int32_t vs;
             if (!std::cin.read(reinterpret_cast<char*>(&vs), sizeof(vs))) {
                 std::cerr << "Error: Message is truncated" << std::endl;
@@ -187,7 +214,7 @@ int produce(int argc, char* argv[]) {
             if (line.empty()) continue;
             code = send(id, "PRODUCE:" + std::string(argv[3]) + ":" + line, response);
             // std::cout << line << std::endl;
-            
+
             // Error Management
             if (hasPrefix(response, "Error:")) {
                 std::cerr << response << std::endl;
@@ -208,6 +235,22 @@ static void printRawRecord(std::int32_t offset, const std::string& key, const st
     std::cout.write(reinterpret_cast<const char*>(&vs), sizeof(vs));
     std::cout.write(value.data(), vs);
     std::cout.flush();
+}
+
+// Send a message to the server without waiting for any answer (used for ACK)
+static bool sendNoReply(const std::string& server_ipc, const std::string& msg) {
+    mqd_t mq = mq_open(server_ipc.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1)
+        return false;
+
+    struct timespec ts{};
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += 1; // do not block forever if the server queue is full
+
+    // size() and not size() + 1: no trailing '\0', the server parses a number
+    bool ok = (mq_timedsend(mq, msg.c_str(), msg.size(), 0, &ts) != -1);
+    mq_close(mq);
+    return ok;
 }
 
 int subscribe(int argc, char* argv[]) {
@@ -235,8 +278,13 @@ int subscribe(int argc, char* argv[]) {
         if (arg == "--prefix" && i + 1 < argc) {
             prefix = argv[++i];
         } else if (arg == "--offset" && i + 1 < argc) {
+            // The offset must be a whole number >= 0 that fits in 32 bits
+            // (std::stol made the client crash on "--offset abc")
+            if (!parseInt32(argv[++i], offset) || offset < 0) {
+                std::cerr << "Error: --offset must be a positive number" << std::endl;
+                return 1;
+            }
             has_offset = true;
-            offset = static_cast<std::int32_t>(std::stol(argv[++i]));
         } else if (arg == "--raw") {
             raw_mode = true;
         } else {
@@ -309,7 +357,17 @@ int subscribe(int argc, char* argv[]) {
         } else {
             std::cout << payload << std::endl;
         }
+
+        // Acknowledge: the next offset we want is N + 1
+        if (!sendNoReply(server_ipc, "ACK:" + sub_name + ":" + std::to_string(msg_offset + 1))) {
+            std::cerr << "Error: server unreachable" << std::endl;
+            code = 3;
+            break;
+        }
     }
+
+    // Tell the server we are leaving: it frees our name and keeps our offset
+    sendNoReply(server_ipc, "DISCONNECT:" + sub_name);
 
     mq_close(sub_mq);
     mq_unlink(sub_ipc.c_str());
@@ -355,6 +413,7 @@ int dispatcher(int argc, char *argv[]) {
         }
         return subscribe(argc, argv);
     }
+
     return 0;
 }
 
