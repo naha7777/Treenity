@@ -172,16 +172,6 @@ void Server::disconnectClient(std::string content)
         topic->unsubscribe(prefix, content);
 }
 
-void Server::reply(const std::string& reply_id, const std::string& msg)
-{
-    mqd_t reply_mq = mq_open(reply_id.c_str(), O_WRONLY);
-    if (reply_mq != (mqd_t)-1)
-    {
-        mq_send(reply_mq, msg.c_str(), msg.size() + 1, 0);
-        mq_close(reply_mq);
-    }
-}
-
 void Server::infoClient(std::string content)
 {
     trimPrefix(content, "INFO:");
@@ -226,12 +216,7 @@ void Server::createTopic(std::string content)
         msg = "OK";
     }
 
-    mqd_t reply_mq = mq_open(reply_id.c_str(), O_WRONLY);
-    if (reply_mq != (mqd_t)-1)
-    {
-        mq_send(reply_mq, msg.c_str(), msg.size() + 1, 0);
-        mq_close(reply_mq);
-    }
+    reply(reply_id, msg);
 }
 
 void Server::listTopic(std::string content) {
@@ -446,11 +431,6 @@ Topic* Server::getTopic(const std::string& name) {
         }
     }
     return nullptr;
-}
-
-std::vector<std::unique_ptr<Topic>>* Server::getTopics() {
-    std::lock_guard<std::mutex> lock(topics_mtx);
-    return &topics;
 }
 
 void Server::addTopic(const std::string& name) {

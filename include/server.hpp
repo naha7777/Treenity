@@ -32,7 +32,6 @@ class Server
     void    infoClient(std::string  content);
     void    produceMsg(std::string content);
     void    produceRawMsg(std::string content);
-    void    reply(const std::string& reply_id, const std::string& msg);
     void    handleSubscribe(std::string content);
     void    ackOffset(std::string content);
     void    disconnectClient(std::string content);
@@ -44,6 +43,5 @@ class Server
     void receiver();
 
     Topic*                                  getTopic(const std::string& name);
-    std::vector<std::unique_ptr<Topic>>*    getTopics();
     void                                    addTopic(const std::string& name);
 };

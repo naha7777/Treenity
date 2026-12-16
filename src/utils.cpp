@@ -9,6 +9,8 @@
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
+#include <mqueue.h>
+#include <fcntl.h>
 
 /*
     /===========================================\
@@ -62,4 +64,14 @@ bool parseInt32(const std::string &str, std::int32_t &out) {
         return false; // too big for 32 bits
     out = static_cast<std::int32_t>(value);
     return true;
+}
+
+// Send `msg` (with its '\0') on the client's private reply queue.
+// Silent if the client already left.
+void reply(const std::string& reply_id, const std::string& msg) {
+    mqd_t mq = mq_open(reply_id.c_str(), O_WRONLY);
+    if (mq == (mqd_t)-1)
+        return;
+    mq_send(mq, msg.c_str(), msg.size() + 1, 0);
+    mq_close(mq);
 }
