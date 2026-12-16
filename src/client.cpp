@@ -85,6 +85,25 @@ int send(std::string& id, std::string msg, std::string& response) {
     return code;
 }
 
+// Ask the server for its topics and look for `topic` in the answer.
+// Returns 0 if it exists, 2 if it does not, or the code of send() (1 or 3).
+static int checkTopic(const std::string& server_ipc, const std::string& topic) {
+    std::string id = server_ipc;   // send() takes a non-const reference
+    std::string response;
+    int code = send(id, "LIST", response);
+    if (code != 0)
+        return code;
+
+    // response = "topic1,topic2,..." (empty if there is no topic)
+    std::stringstream ss(response);
+    std::string name;
+    while (std::getline(ss, name, ',')) {
+        if (name == topic)
+            return 0;
+    }
+    return 2;
+}
+
 // Ask server to create a new topic
 // Create a unique queue so server can answer and give result
 int create(std::string id, const std::string& name) {
@@ -135,6 +154,14 @@ int produce(int argc, char* argv[]) {
     std::string line;
     int code = 0;
     int32_t ks;
+
+    // Check the topic BEFORE reading stdin, so an empty input is also detected
+    int check = checkTopic(id, argv[3]);
+    if (check != 0) {
+        if (check == 2)
+            std::cerr << "Error: Topic does not exist" << std::endl;
+        return check;
+    }
 
     // raw msg
     if (argc == 5 && std::string(argv[4]) == "--raw") {
