@@ -12,6 +12,10 @@
 #include "server.hpp"
 #include <cstring>
 #include <ctime>
+#include <cctype>
+#include <cstdlib>
+#include <fcntl.h>
+#include <signal.h>
 
 
 // Volatile var is never set in cache as it can change out of the program code range
@@ -97,6 +101,10 @@ void Server::dispatcher(const std::string &cmd)
     else if (hasPrefix(cmd, "INFO:"))
     {
         Server::infoClient(cmd);
+    }
+    else if (hasPrefix(cmd, "PRODUCE_CHECK:"))
+    {
+        Server::produceCheck(cmd);
     }
     else if (hasPrefix(cmd, "PRODUCE:"))
     {
@@ -240,6 +248,27 @@ void Server::listTopic(std::string content) {
     reply(reply_id, msg);
 }
 
+// Format : PRODUCE_CHECK:<topic>:<reply queue>
+// Sent by a producer BEFORE it reads its input: the server is the one that knows
+// the topics, so it decides. This way a topic that does not exist is detected
+// even if the producer has nothing to send.
+void Server::produceCheck(std::string content)
+{
+    trimPrefix(content, "PRODUCE_CHECK:");
+
+    std::size_t sep = content.rfind(':');
+    if (sep == std::string::npos)
+        return; // nobody to answer to
+
+    std::string reply_id = content.substr(sep + 1);
+    std::string topic_name = content.substr(0, sep);
+
+    if (getTopic(topic_name) == nullptr)
+        reply(reply_id, "Error: Topic does not exist");
+    else
+        reply(reply_id, "OK");
+}
+
 void Server::produceMsg(std::string content) {
     // Parsing. The client sends : PRODUCE:<topic>:<key>:<body>:<reply queue>
     //   - the reply queue is after the LAST ':' (a queue name never contains ':')
@@ -340,6 +369,31 @@ void Server::produceRawMsg(std::string content) {
     mq_close(mq);
 }
 
+// A consumer killed without DISCONNECT (kill -9, crash) stays "connected" in the
+// table, and nobody could use its name again. The queue of a consumer is named
+// "/queue_<pid>_sub": the pid tells us whether the process still exists.
+// If we can't read the pid, we assume the consumer is alive (safer: we refuse a
+// duplicate instead of stealing the name of a live consumer).
+static bool consumerAlive(const std::string& ipc) {
+    const std::string head = "/queue_";
+    if (ipc.compare(0, head.size(), head) != 0)
+        return true;
+
+    std::size_t end = head.size();
+    while (end < ipc.size() && std::isdigit(static_cast<unsigned char>(ipc[end])))
+        end++;
+    if (end == head.size())
+        return true;
+
+    long pid = std::strtol(ipc.substr(head.size(), end - head.size()).c_str(), nullptr, 10);
+    if (pid <= 0)
+        return true;
+
+    // kill(pid, 0) sends no signal: it only tells whether the process exists.
+    // ESRCH = no such process. (EPERM would mean it exists but is not ours: alive.)
+    return !(kill(static_cast<pid_t>(pid), 0) == -1 && errno == ESRCH);
+}
+
 void Server::handleSubscribe(std::string content) {
     trimPrefix(content, "SUBSCRIBE:");
 
@@ -395,8 +449,15 @@ void Server::handleSubscribe(std::string content) {
         Subscriber* existing = clients.find(client_id);
         if (existing != nullptr) {
             if (existing->isConnected()) {
-                reply(reply_id, "Error: Duplicate client name");
-                return;
+                // The name is used by a consumer that is really running: refuse.
+                if (consumerAlive(existing->getIpcPath())) {
+                    reply(reply_id, "Error: Duplicate client name");
+                    return;
+                }
+                // Its process is gone (killed without DISCONNECT): we take over the
+                // name and clean what it left behind (its queue stays in /dev/mqueue).
+                if (existing->getIpcPath() != consumer_ipc)
+                    mq_unlink(existing->getIpcPath().c_str());
             }
             // remember the old registration, reconnect() overwrites it
             old_topic_name = existing->getTopicName();
