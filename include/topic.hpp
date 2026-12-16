@@ -39,10 +39,11 @@ class Topic {
         void    processLoop();
         void    push(std::function<void()> task);
         void    deliverToMatchingConsumers(std::int32_t msg_offset, const Message& msg);
-        static void sendWire(const std::string& ipc, const std::string& wire);
+        void    dropConsumer(const std::string &id, const std::string &ipc);
+        static bool sendWire(const std::string& ipc, const std::string& wire);
         static std::string  encodeWire(std::int32_t offset, const Message& msg);
 
-    public:
+      public:
         Topic(std::string name, Hashmap* clients = nullptr, std::mutex* clients_mtx = nullptr);
         ~Topic();
 
