@@ -114,6 +114,10 @@ void Server::dispatcher(const std::string &cmd)
     {
         Server::ackOffset(cmd);
     }
+    else if (hasPrefix(cmd, "DISCONNECT:"))
+    {
+        Server::disconnectClient(cmd);
+    }
 }
 
 // Format : ACK:<client_id>:<next_offset>   (no reply, the client does not wait)
@@ -138,6 +142,34 @@ void Server::ackOffset(std::string content)
     Subscriber* sub = clients.find(client_id);
     if (sub != nullptr && sub->isConnected())
         sub->commitOffset(next_offset);
+}
+
+// Format : DISCONNECT:<client_id>   (no reply, the client does not wait)
+// The subscriber stays in the hashmap (its offset is kept for a later
+// reconnection) but is marked disconnected and removed from the topic's tree.
+void Server::disconnectClient(std::string content)
+{
+    while (!content.empty() && content.back() == '\0')
+        content.pop_back();
+
+    trimPrefix(content, "DISCONNECT:");
+
+    std::string topic_name;
+    std::string prefix;
+    {
+        std::lock_guard<std::mutex> lock(clients_mtx);
+        Subscriber* sub = clients.find(content);
+        if (sub == nullptr || !sub->isConnected())
+            return;
+        topic_name = sub->getTopicName();
+        prefix     = sub->getPrefix();
+        sub->disconnect();
+    }
+
+    // clients_mtx is released: never hold it while locking a topic
+    Topic* topic = getTopic(topic_name);
+    if (topic != nullptr)
+        topic->unsubscribe(prefix, content);
 }
 
 void Server::reply(const std::string& reply_id, const std::string& msg)

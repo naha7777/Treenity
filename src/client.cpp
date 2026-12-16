@@ -366,6 +366,9 @@ int subscribe(int argc, char* argv[]) {
         }
     }
 
+    // Tell the server we are leaving: it frees our name and keeps our offset
+    sendNoReply(server_ipc, "DISCONNECT:" + sub_name);
+
     mq_close(sub_mq);
     mq_unlink(sub_ipc.c_str());
     return (code == 3) ? 3 : 0;

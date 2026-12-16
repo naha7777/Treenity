@@ -35,6 +35,7 @@ class Server
     void    reply(const std::string& reply_id, const std::string& msg);
     void    handleSubscribe(std::string content);
     void    ackOffset(std::string content);
+    void    disconnectClient(std::string content);
 
   public:
     Server();
