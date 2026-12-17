@@ -73,6 +73,57 @@ printf "user.login:alice\norder.paid:99\n" | ./client <ipc_identifier> produce <
 
 Stop the server with `Ctrl+C` (`SIGINT`) or `SIGTERM`: it notifies connected consumers with `SHUTDOWN`, waits up to `SHUTDOWN_WAIT_SEC` seconds for final acknowledgements, and unlinks its message queue before exiting.
 
+### Demo with `aquarium` and `fish`
+
+Two helper programs provided with the subject let you test the whole system visually. They do not talk to the server directly: they run our `./client` as a subprocess.
+
+- `aquarium` runs `./client ... subscribe ...` and draws every message it receives as a fish (consumer side).
+- `fish` runs `./client ... produce ...` and publishes random fish events (producer side).
+
+`aquarium` is a graphical program: it needs a display (on a machine without one, prefix it with `xvfb-run -a`).
+
+```bash
+aquarium <client_path> <ipc_identifier> <topic> <client_name> [-p <prefix>] [-o <offset>]
+fish     <client_path> <ipc_identifier> <topic> [--species <name>] [--min-delay <ms>] [--max-delay <ms>] [--seed <n>]
+```
+
+| Option | Program | Description |
+| ------ | ------- | ----------- |
+| `-p`, `--prefix` | `aquarium` | Only display messages whose key starts with this prefix |
+| `-o`, `--offset` | `aquarium` | Start reading at this offset (default `-1`: resume from the committed offset, or `0` for a new consumer) |
+| `--species` | `fish` | Fish species to produce (random if not specified) |
+| `--min-delay` / `--max-delay` | `fish` | Bounds of the delay between two events, in milliseconds (defaults `250` / `1200`) |
+| `--seed` | `fish` | Random seed, for a reproducible stream of events |
+
+Step by step (one terminal per command):
+
+```bash
+# 1. Build and start the server, note the printed IPC identifier
+make
+./server                      # prints e.g. /queue_12345
+
+# 2. Create the topic
+./client /queue_12345 create aquarium
+
+# 3. Start the aquarium (consumer)
+./aquarium ./client /queue_12345 aquarium tank0
+
+# 4. Start the fish (producer)
+./fish ./client /queue_12345 aquarium
+```
+
+Things worth trying:
+
+- **Several producers**: run `./fish` in two or three terminals at once.
+- **Prefix filtering**: start a second aquarium with another name and a prefix, `./aquarium ./client /queue_12345 aquarium tank1 -p <prefix>`, and check that it only shows the matching fish.
+- **Replay**: `-o 0` replays the whole topic from the beginning.
+- **Resume**: close an aquarium, let `fish` keep producing, then restart it with the same `client_name` and no `-o`: it continues from its committed offset.
+- **Duplicate name**: two aquariums with the same `client_name` at the same time must fail (exit code `2`).
+- **Reproducibility**: `./fish ... --seed 42 --min-delay 50 --max-delay 200` gives a fast, repeatable stream.
+- **Shutdown**: stop the server with `Ctrl+C` while an aquarium is running: the consumer must exit cleanly (code `0`) and not hang.
+
+`client_path` must be a path to the executable (`./client`, not `client`).
+
 
 ## Architecture
 
