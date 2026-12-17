@@ -9,6 +9,11 @@ constexpr       long        QUEUE_MAXMSG     = 10; // max pending messages per q
 
 constexpr       long        QUEUE_MSGSIZE    = 2048; // max size of one message (1024 key+body + header)
 
+// A reply queue only ever holds ONE answer (the client sends one request at a
+// time and waits for it). A small queue keeps us under RLIMIT_MSGQUEUE
+// (819200 bytes by default), which is what limits the number of clients.
+constexpr       long        REPLY_MAXMSG     = 1;
+
 constexpr       int         REPLY_WAIT_SEC   = 5; // client gives up after this (exit code 3)
 
 constexpr       std::size_t MAX_KEY_BODY     = 1024; // subject: max size of key+body

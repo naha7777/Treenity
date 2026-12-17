@@ -56,14 +56,26 @@ Client::~Client() {
     }
 }
 
+// The reply queue is only needed during a request/answer exchange. A
+// subscriber keeps running for a long time: it releases it right after SUBSCRIBE.
+void Client::closeReplyQueue() {
+    if (reply_mq != (mqd_t)-1) {
+        mq_close(reply_mq);
+        mq_unlink(reply_id.c_str());
+        reply_mq = (mqd_t)-1;
+    }
+}
+
 int Client::initReplyQueue() {
     if (reply_mq != (mqd_t)-1)
         return 0;
 
     struct mq_attr attr{};
-    attr.mq_maxmsg = QUEUE_MAXMSG;
+    attr.mq_maxmsg = REPLY_MAXMSG;
     attr.mq_msgsize = QUEUE_MSGSIZE;
 
+    // A queue left by a client killed with SIGKILL (same PID reused): drop it
+    mq_unlink(reply_id.c_str());
     reply_mq = mq_open(reply_id.c_str(), O_CREAT | O_EXCL | O_RDONLY, 0600, &attr);
     if (reply_mq == (mqd_t)-1) {
         perror("mq_open reply");
@@ -371,6 +383,7 @@ int Client::subscribe(const std::string &topic_name,
         return 2;
     }
 
+    closeReplyQueue();
     std::cout << "subscribed to " << topic_name << std::endl;
 
     std::vector<char> buf(attr.mq_msgsize + 1);

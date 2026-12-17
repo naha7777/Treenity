@@ -14,6 +14,7 @@ class Client {
         mqd_t       reply_mq;
 
         int     initReplyQueue();
+        void    closeReplyQueue();
         int     sendRequest(const std::string& msg, std::string& response);
         bool    receiveMessage(mqd_t mq, std::string& out, int timeout_sec);
 

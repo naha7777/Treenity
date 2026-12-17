@@ -412,15 +412,8 @@ void Server::produceRawMsg(std::string content) {
         }
     }
 
-    // Response
-    mqd_t mq = mq_open(id.c_str(), O_WRONLY);
-    if (mq == (mqd_t)-1) {
-        perror("mq_open reply");
-        return;
-    }
-    if (mq_send(mq, msg.data(), msg.size(), 0) == -1)
-        perror("mq_send reply");
-    mq_close(mq);
+    // Response (timed send, see reply())
+    reply(id, msg);
 }
 
 // A consumer killed without DISCONNECT (kill -9, crash) stays "connected" in the
