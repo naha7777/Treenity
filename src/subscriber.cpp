@@ -1,7 +1,19 @@
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
+
 #include <cstdint>
 #include <string>
 #include "json.hpp"
 #include "subscriber.hpp"
+
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 using json = nlohmann::ordered_json;
 

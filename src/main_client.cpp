@@ -1,3 +1,9 @@
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
+
 #include "utils.hpp"
 #include "client.hpp"
 
@@ -5,6 +11,12 @@
 #include <iostream>
 #include <csignal>
 #include <cstdlib>
+
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 static void handle_signal(int) { running = 0; }
 

@@ -1,3 +1,9 @@
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
+
 #include "topic.hpp"
 #include "hashmap.hpp"
 #include "subscriber.hpp"
@@ -6,6 +12,12 @@
 #include <stdexcept>
 #include <cstring>
 #include <ctime>
+
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 Topic::Topic(std::string name, Hashmap* clients, std::mutex* cmtx)
     :   name(std::move(name)),
