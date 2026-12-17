@@ -1,5 +1,17 @@
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
+
 #include "prefix_tree.hpp"
 #include <algorithm>
+
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 bool PrefixTree::contains(const std::vector<std::string>& list, const std::string& consumer) {
 	return std::find(list.begin(), list.end(), consumer) != list.end();

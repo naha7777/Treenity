@@ -1,4 +1,4 @@
-#pragma once // pour compiler 1 seule fois
+#pragma once
 
 #include <string>
 #include <cstdint>

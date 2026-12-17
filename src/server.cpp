@@ -1,3 +1,9 @@
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
+
 #include "topic.hpp"
 #include "subscriber.hpp"
 #include "utils.hpp"
@@ -18,6 +24,11 @@
 #include <fcntl.h>
 #include <signal.h>
 
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 // Volatile var is never set in cache as it can change out of the program code range
 // We use it to handle ctrl+C signal
@@ -43,7 +54,7 @@ Server::~Server() {
 void Server::receiver(){
     struct mq_attr attr{};
     attr.mq_maxmsg = QUEUE_MAXMSG;
-    attr.mq_msgsize = QUEUE_MSGSIZE; // Assez large pour 1024 octets de donnees + l'entete
+    attr.mq_msgsize = QUEUE_MSGSIZE;
 
     // Permission is 0600 so only user can read and write as it is a private
     // server
@@ -345,7 +356,7 @@ void Server::produceMsg(std::string content) {
         msg += "OK";
     }
 
-    // Reponse
+    // Response
     mqd_t mq = mq_open(id.c_str(), O_WRONLY);
     if (mq == (mqd_t)-1) {
         perror("mq_open reply");
@@ -401,7 +412,7 @@ void Server::produceRawMsg(std::string content) {
         }
     }
 
-    // Reponse
+    // Response
     mqd_t mq = mq_open(id.c_str(), O_WRONLY);
     if (mq == (mqd_t)-1) {
         perror("mq_open reply");

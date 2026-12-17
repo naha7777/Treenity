@@ -21,6 +21,12 @@
 #include <csignal>
 #include <vector>
 
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
+
 volatile sig_atomic_t running = 1;
 
 // The server id is "/queue_<server pid>". A server killed with SIGKILL leaves

@@ -1,4 +1,16 @@
+/*
+    /===========================================\
+    |				   Include				    |
+    \===========================================/
+*/
+
 #include "hashmap.hpp"
+
+/*
+    /===========================================\
+    |				  Function				    |
+    \===========================================/
+*/
 
 Hashmap::Hashmap(size_t initialBuckets) : buckets(initialBuckets == 0 ? 1 : initialBuckets, nullptr), count(0) {
 	// creates an array of N pointers, all set to nullptr (empty buckets)
