@@ -53,7 +53,7 @@ In a second terminal, pass this identifier to `./client`:
 printf "user.login:alice\norder.paid:99\n" | ./client <ipc_identifier> produce <topic_name>
 
 # Publishing raw binary messages ([4-byte key_size][key][4-byte value_size][value])
-./client <ipc_identifier> produce <topic_name> --raw < payload.bin
+./client <ipc_identifier> produce <topic_name> --raw
 
 # Subscribing to a topic (streams matching messages until Ctrl+C or server shutdown)
 ./client <ipc_identifier> subscribe <topic_name> <subscriber_name> [--prefix <prefix>] [--offset <offset>] [--raw]
