@@ -108,6 +108,14 @@ int Client::sendRequest(const std::string& payload, std::string& response) {
         return 1;
     }
 
+    // A server killed with SIGKILL leaves its queue behind: the send would
+    // succeed and we would wait REPLY_WAIT_SEC for nothing.
+    if (!serverAlive(server_id)) {
+        std::cerr << "Error: server disconnected" << std::endl;
+        mq_close(serv_mq);
+        return 3;
+    }
+
     std::string full_msg = payload + ":" + reply_id;
     int code = 0;
 
@@ -125,6 +133,11 @@ int Client::sendRequest(const std::string& payload, std::string& response) {
             }
             if (errno != ETIMEDOUT && errno != EINTR) {
                 perror("mq_timedreceive");
+                code = 3;
+                break;
+            }
+            if (!serverAlive(server_id)) {
+                std::cerr << "Error: server disconnected" << std::endl;
                 code = 3;
                 break;
             }
