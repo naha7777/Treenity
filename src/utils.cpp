@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <mqueue.h>
 #include <fcntl.h>
+#include <ctime>
 
 /*
     /===========================================\
@@ -67,11 +68,15 @@ bool parseInt32(const std::string &str, std::int32_t &out) {
 }
 
 // Send `msg` (with its '\0') on the client's private reply queue.
-// Silent if the client already left.
+// Silent if the client already left. Timed send: a client that timed out and
+// never reads its queue must not block the whole server.
 void reply(const std::string& reply_id, const std::string& msg) {
     mqd_t mq = mq_open(reply_id.c_str(), O_WRONLY);
     if (mq == (mqd_t)-1)
         return;
-    mq_send(mq, msg.c_str(), msg.size() + 1, 0);
+    struct timespec ts{};
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += 1;
+    mq_timedsend(mq, msg.c_str(), msg.size() + 1, 0, &ts);
     mq_close(mq);
 }
